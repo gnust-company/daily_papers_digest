@@ -14,7 +14,6 @@ This document provides essential information for AI coding agents working on the
 - Parallel summarization workers with quality gates and retry logic
 - Persists data in PostgreSQL database
 - Uploads markdown reports to MinIO object storage
-- Includes optional Wiki.js sync service
 
 ## Technology Stack
 
@@ -71,22 +70,8 @@ daily_papers_tool/
 ├── papers/                       # Temporary PDF storage (gitignored)
 │   └── YYYY-MM-DD/              # Date-organized folders
 │
-├── summaries/                    # Generated markdown reports
-│   └── YYYY/MM/                 # Year/month organized structure
-│
-└── wiki_sync_service/           # OPTIONAL: Wiki.js sync service (separate project)
-    ├── wiki_sync_service.py     # Main sync daemon
-    ├── sync_to_wiki.py          # Manual sync script
-    ├── requirements.txt         # Separate dependencies
-    ├── docker-compose.yml       # Docker deployment
-    ├── Dockerfile               # Container image
-    ├── .env.copy                # Wiki service env template
-    ├── README.md                # Wiki service documentation
-    └── wiki_utils/              # Wiki utilities
-        ├── __init__.py
-        ├── download_from_minio.py
-        ├── upload_to_wiki.py
-        └── wiki_page_operations.py
+└── summaries/                    # Generated markdown reports
+    └── YYYY/MM/                 # Year/month organized structure
 ```
 
 ## Build and Run Commands
@@ -161,20 +146,6 @@ docker-compose up -d --build
 - Logs persisted to `./logs/` directory
 - Summaries persisted to `./summaries/` directory
 - Health checks every minute
-
-### Run Wiki Sync Service (Optional)
-```bash
-cd wiki_sync_service
-pip install -r requirements.txt
-cp .env.copy .env
-# Edit .env with credentials
-
-# Run the service
-python wiki_sync_service.py
-
-# Or use Docker
-docker-compose up -d
-```
 
 ## Environment Variables
 
@@ -406,7 +377,6 @@ def function_name(param1, param2):
 2. **Database URLs:** Passwords with special characters (`@`, `:`) are URL-encoded in `database/models.py`
 3. **Rate Limiting:** 1-second stagger between parallel workers; 5-paper batch limit for NVIDIA NIM 40 RPM
 4. **File Cleanup:** PDF files are deleted after successful processing
-5. **Docker:** Wiki sync service uses environment files, not baked-in credentials
 
 ## Common Tasks
 
@@ -446,4 +416,3 @@ def function_name(param1, param2):
 | NVIDIA NIM | LLM summarization | `https://integrate.api.nvidia.com/v1` |
 | PostgreSQL | Data persistence | `postgresql://user:pass@host:port/db` |
 | MinIO | Object storage | `http(s)://endpoint:port` |
-| Wiki.js | Documentation (optional) | `https://wiki.example.com/graphql` |

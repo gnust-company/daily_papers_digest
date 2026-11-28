@@ -1,5 +1,12 @@
 # Daily Papers Tool
 
+> [!WARNING]
+> **Dự án đã tạm dừng hoạt động. Phiên bản này không còn được hỗ trợ** (từ 2026-11-28).
+> Pipeline digest và trang GitHub Pages hiện tại sẽ không được cập nhật hay bảo trì nữa. Một hệ thống mới đang được xây dựng để thay thế.
+>
+> **This project is paused and this version is no longer supported** (as of 2026-11-28).
+> The current digest pipeline and GitHub Pages site will no longer be updated or maintained. A new system is being built to replace it.
+
 An automated tool that fetches, downloads, summarizes, and manages daily trending papers from Hugging Face with database persistence and MinIO object storage integration.
 
 ## 🌟 Features
@@ -24,14 +31,13 @@ An automated tool that fetches, downloads, summarizes, and manages daily trendin
 - [Database Schema](#database-schema)
 - [Project Structure](#project-structure)
 - [Environment Variables](#environment-variables)
-- [Wiki Sync Service (Optional Add-on)](#wiki-sync-service-optional-add-on)
 - [Troubleshooting](#troubleshooting)
 
 ## 🏗️ Architecture
 
 ```mermaid
  graph TD
-    
+  
     subgraph "External Services/Tools"
         A[Hugging Face API]
         B[PyMuPDF Python SDK]
@@ -53,7 +59,7 @@ An automated tool that fetches, downloads, summarizes, and manages daily trendin
         B9 --> B10[Cleanup]
     end
 
-    
+  
     A --> B1
     A --> B2
     B --> B3
@@ -62,24 +68,12 @@ An automated tool that fetches, downloads, summarizes, and manages daily trendin
     C --> B7
 ```
 
-**Note**: The `wiki_sync_service` is a separate, optional add-on project that can be used to automatically sync content from MinIO to Wiki.js. It operates independently from the main application as shown below:
-
-```mermaid
-graph LR
-    A[MinIO Storage] -->|Pull Summaries| B[Wiki Sync Service]
-    B -->|Push Content| C[Wiki.js]
-```
-
 ## 📦 Prerequisites
 
 - Python 3.8 or higher
 - PostgreSQL 12 or higher
 - MinIO server (for object storage)
 - NVIDIA NIM API key (from build.nvidia.com)
-
-**Optional (for Wiki Sync Service)**:
-- Wiki.js instance
-- Additional Python dependencies (see wiki_sync_service/requirements.txt)
 
 ## 🔧 Installation
 
@@ -171,9 +165,9 @@ python daily_papers_tool.py --date 2026-01-02 --model moonshotai/kimi-k2.5
 
 #### Command-Line Arguments
 
-| Argument | Type | Default | Description |
-|----------|------|---------|-------------|
-| `--date` | string | Today's date | Date in YYYY-MM-DD format |
+| Argument    | Type   | Default              | Description                                              |
+| ----------- | ------ | -------------------- | -------------------------------------------------------- |
+| `--date`  | string | Today's date         | Date in YYYY-MM-DD format                                |
 | `--model` | string | moonshotai/kimi-k2.5 | LLM model ID for NVIDIA NIM (e.g., moonshotai/kimi-k2.5) |
 
 ## 🗄️ Database Schema
@@ -182,51 +176,51 @@ python daily_papers_tool.py --date 2026-01-02 --model moonshotai/kimi-k2.5
 
 Stores basic information about papers from Hugging Face.
 
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | String (PK) | ArXiv ID |
-| `title` | String | Paper title |
-| `authors` | JSON | List of authors |
-| `published_at` | DateTime | Publication date |
-| `hf_url` | String | Hugging Face URL |
-| `arxiv_url` | String | ArXiv URL |
-| `pdf_url` | String | PDF download URL |
-| `github_url` | String | GitHub repository URL |
-| `upvotes` | Integer | Number of upvotes |
-| `created_at` | DateTime | Record creation time |
+| Column           | Type        | Description           |
+| ---------------- | ----------- | --------------------- |
+| `id`           | String (PK) | ArXiv ID              |
+| `title`        | String      | Paper title           |
+| `authors`      | JSON        | List of authors       |
+| `published_at` | DateTime    | Publication date      |
+| `hf_url`       | String      | Hugging Face URL      |
+| `arxiv_url`    | String      | ArXiv URL             |
+| `pdf_url`      | String      | PDF download URL      |
+| `github_url`   | String      | GitHub repository URL |
+| `upvotes`      | Integer     | Number of upvotes     |
+| `created_at`   | DateTime    | Record creation time  |
 
 ### PaperSummaries Table
 
 Stores LLM-generated summaries in structured format.
 
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | Integer (PK) | Auto-increment ID |
-| `paper_id` | String (FK) | Reference to papers.id |
-| `tags` | JSON | List of tags/keywords |
-| `main_problem` | Text | Core problem addressed |
-| `main_idea` | Text | Proposed solution |
-| `main_results` | Text | Key findings |
-| `conclusion_future_works` | Text | Conclusion and future work |
-| `publish_papers` | JSON | List of research directions |
-| `patent_ideas` | JSON | List of patent ideas |
-| `model_used` | String | LLM model used |
-| `processed_at` | DateTime | Processing timestamp |
-| `extracted_text_length` | Integer | Text length processed |
+| Column                      | Type         | Description                 |
+| --------------------------- | ------------ | --------------------------- |
+| `id`                      | Integer (PK) | Auto-increment ID           |
+| `paper_id`                | String (FK)  | Reference to papers.id      |
+| `tags`                    | JSON         | List of tags/keywords       |
+| `main_problem`            | Text         | Core problem addressed      |
+| `main_idea`               | Text         | Proposed solution           |
+| `main_results`            | Text         | Key findings                |
+| `conclusion_future_works` | Text         | Conclusion and future work  |
+| `publish_papers`          | JSON         | List of research directions |
+| `patent_ideas`            | JSON         | List of patent ideas        |
+| `model_used`              | String       | LLM model used              |
+| `processed_at`            | DateTime     | Processing timestamp        |
+| `extracted_text_length`   | Integer      | Text length processed       |
 
 ### DigestReports Table
 
 Stores metadata about generated digest reports.
 
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | Integer (PK) | Auto-increment ID |
-| `date_str` | String | Date in YYYY-MM-DD format |
-| `report_path` | String | Local file path |
-| `minio_object_name` | String | MinIO object name |
-| `paper_count` | Integer | Number of papers |
-| `model_used` | String | LLM model used |
-| `created_at` | DateTime | Creation timestamp |
+| Column                | Type         | Description               |
+| --------------------- | ------------ | ------------------------- |
+| `id`                | Integer (PK) | Auto-increment ID         |
+| `date_str`          | String       | Date in YYYY-MM-DD format |
+| `report_path`       | String       | Local file path           |
+| `minio_object_name` | String       | MinIO object name         |
+| `paper_count`       | Integer      | Number of papers          |
+| `model_used`        | String       | LLM model used            |
+| `created_at`        | DateTime     | Creation timestamp        |
 
 ## 📊 Output Format
 
@@ -308,30 +302,16 @@ daily_papers_tool/
 ├── papers/                       # Temporary PDF storage
 │   └── YYYY-MM-DD/              # Date-specific folders
 │
-├── summaries/                   # Generated markdown reports
-│   └── YYYY/                    # Year
-│       └── MM/                  # Month
-│           └── daily_digest_YYYY-MM-DD.md
-│
-└── wiki_sync_service/           # Optional: Wiki.js sync service (separate project)
-    ├── sync_to_wiki.py          # Main sync script
-    ├── wiki_sync_service.py     # Alternative implementation
-    ├── requirements.txt         # Wiki sync dependencies
-    ├── .env.copy                # Wiki sync env template
-    ├── docker-compose.yml       # Docker configuration
-    ├── Dockerfile               # Docker image
-    ├── .dockerignore           # Docker ignore rules
-    ├── .gitignore              # Git ignore rules
-    ├── README.md               # Wiki sync documentation
-    └── wiki_utils/             # Wiki utility functions
-        ├── __init__.py
-        ├── download_from_minio.py
-        └── upload_to_wiki.py
+└── summaries/                   # Generated markdown reports
+    └── YYYY/                    # Year
+        └── MM/                  # Month
+            └── daily_digest_YYYY-MM-DD.md
 ```
 
 ## 🔌 Supported Models
 
 ### NVIDIA NIM (via LangChain OpenAI-compatible)
+
 - **moonshotai/kimi-k2.5** (default) - Powerful open model hosted on NVIDIA NIM
 - Supports any model available on your NVIDIA NIM endpoint
 
@@ -364,105 +344,68 @@ With these defaults, even 5 parallel papers only consume ~5 requests per minute,
 
 ### Main Application (.env)
 
-| Variable | Required | Description | Example |
-|----------|----------|-------------|---------|
-| `NVIDIA_API_KEY` | Yes | NVIDIA NIM API key | `nvapi-...` |
-| `NVIDIA_BASE_URL` | No | NVIDIA NIM endpoint | `https://integrate.api.nvidia.com/v1` |
-| `LLM_MODEL` | No | Default LLM model | `moonshotai/kimi-k2.5` |
-| `MAX_PAPERS_PER_BATCH` | No | Concurrent paper limit (respects 40 RPM) | `5` |
-| `SUMMARY_MAX_RETRIES` | No | Max retry attempts for failed summaries | `2` |
-| `MINIO_ACCESS_KEY` | Yes | MinIO access key | `minioadmin` |
-| `MINIO_SECRET_KEY` | Yes | MinIO secret key | `minioadmin` |
-| `MINIO_ENDPOINT` | No | MinIO server endpoint (default: localhost:9000) | `localhost:9000` |
-| `MINIO_BUCKET` | No | MinIO bucket name (default: daily-papers) | `daily-papers` |
-| `MINIO_SECURE` | No | Use HTTPS (default: false) | `false` |
-| `DATABASE_URL` | Yes | PostgreSQL connection string | `postgresql://user:pass@localhost:5432/db` |
-| `API_PASSWORD` | No | API password for future endpoints | `secure_password` |
-
-## 📚 Wiki Sync Service (Optional Add-on)
-
-The `wiki_sync_service` is a **separate, independent project** that can be used to automatically pull new summaries from MinIO and push them to Wiki.js. It is not part of the main daily_papers_tool application and operates independently.
-
-**Use Case**: If you want to automatically sync your generated paper summaries from MinIO to a Wiki.js instance, you can use this optional add-on service.
-
-### Setting Up Wiki Sync Service
-
-1. Navigate to the wiki_sync_service directory:
-```bash
-cd wiki_sync_service
-```
-
-2. Install dependencies:
-```bash
-pip install -r requirements.txt
-```
-
-3. Configure environment variables:
-```bash
-cp .env.copy .env
-```
-
-Edit `wiki_sync_service/.env` with your credentials
-
-
-4. Run the sync service:
-```bash
-# Sync a specific date
-python sync_to_wiki.py --date 2026-01-07
-
-# Sync today's digest
-python sync_to_wiki.py --date today
-
-# Sync by MinIO object name
-python sync_to_wiki.py --object summaries/daily_digest_2026-01-07.md
-```
-
-5. Optional: Run with Docker:
-```bash
-docker-compose up -d
-```
-
-For detailed documentation, see [wiki_sync_service/README.md](wiki_sync_service/README.md).
+| Variable                 | Required | Description                                     | Example                                      |
+| ------------------------ | -------- | ----------------------------------------------- | -------------------------------------------- |
+| `NVIDIA_API_KEY`       | Yes      | NVIDIA NIM API key                              | `nvapi-...`                                |
+| `NVIDIA_BASE_URL`      | No       | NVIDIA NIM endpoint                             | `https://integrate.api.nvidia.com/v1`      |
+| `LLM_MODEL`            | No       | Default LLM model                               | `moonshotai/kimi-k2.5`                     |
+| `MAX_PAPERS_PER_BATCH` | No       | Concurrent paper limit (respects 40 RPM)        | `5`                                        |
+| `SUMMARY_MAX_RETRIES`  | No       | Max retry attempts for failed summaries         | `2`                                        |
+| `MINIO_ACCESS_KEY`     | Yes      | MinIO access key                                | `minioadmin`                               |
+| `MINIO_SECRET_KEY`     | Yes      | MinIO secret key                                | `minioadmin`                               |
+| `MINIO_ENDPOINT`       | No       | MinIO server endpoint (default: localhost:9000) | `localhost:9000`                           |
+| `MINIO_BUCKET`         | No       | MinIO bucket name (default: daily-papers)       | `daily-papers`                             |
+| `MINIO_SECURE`         | No       | Use HTTPS (default: false)                      | `false`                                    |
+| `DATABASE_URL`         | Yes      | PostgreSQL connection string                    | `postgresql://user:pass@localhost:5432/db` |
+| `API_PASSWORD`         | No       | API password for future endpoints               | `secure_password`                          |
 
 ## ⚠️ Troubleshooting
 
 ### Issue: "DATABASE_URL not found in environment variables"
+
 - Ensure `.env` file exists in the project root
 - Verify `DATABASE_URL` is set correctly
 - Check that the file is named `.env` (not `.env.copy`)
 
 ### Issue: "No papers found"
+
 - Check internet connection
 - Verify the date format is correct (YYYY-MM-DD)
 - Try a different date to confirm API is working
 - Ensure Hugging Face API is accessible
 
 ### Issue: "NVIDIA_API_KEY not found"
+
 - Ensure `.env` file exists in the project root
 - Verify `NVIDIA_API_KEY` is set with a valid key from build.nvidia.com
 - Check that the file is named `.env` (not `.env.copy`)
 
 ### Issue: "Rate limit exceeded" or "429 error"
+
 - Reduce `MAX_PAPERS_PER_BATCH` in your `.env` file
 - Check your NVIDIA NIM tier limits at build.nvidia.com
 - The tool automatically retries with exponential backoff
 
 ### Issue: "Permission denied" or "403 error"
+
 - Verify API keys are correct
 - Check that the API key has necessary permissions
 - Ensure environment variables are properly set and loaded
 
 ### Issue: "PDF extraction failed"
+
 - Some PDFs may have text extraction issues
 - The tool will skip those papers and continue
 - Check console output for specific errors
 
 ### Issue: "MinIO connection failed"
+
 - Verify MinIO server is running
 - Check `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`
 - Ensure firewall allows connection to MinIO port (default: 9000)
 
 ### Issue: "PostgreSQL connection failed"
+
 - Verify PostgreSQL server is running
 - Check database connection string in `DATABASE_URL`
 - Ensure the database exists (`createdb daily_papers_db`)
@@ -482,7 +425,13 @@ For issues, questions, or suggestions, please open an issue on GitHub.
 
 ## 📚 Changelog
 
-### Version 3.0 (Current)
+### Deprecated (2026-11-28)
+
+- **Project paused**: this version is no longer supported; a new system is being built to replace it
+- **Removed Wiki Sync Service**: the `wiki_sync_service/` add-on (Wiki.js integration) has been deleted
+
+### Version 3.0
+
 - **Added PostgreSQL Database**: Persistent storage for papers, summaries, and reports
 - **Added MinIO Integration**: Object storage for markdown reports with organized structure
 - **Added Duplicate Prevention**: Skips already-summarized papers to save time and costs
@@ -491,12 +440,14 @@ For issues, questions, or suggestions, please open an issue on GitHub.
 - **Wiki Sync Service**: Added as optional separate project for Wiki.js integration
 
 ### Version 2.0
+
 - Added date-based folder organization
 - Added Google Gemini support
 - Added CLI arguments for date and model selection
 - Improved report generation
 
 ### Version 1.0
+
 - Initial release with basic functionality
 - OpenAI GPT-4 mini support
 - Markdown report generation

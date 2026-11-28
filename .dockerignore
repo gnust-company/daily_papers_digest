@@ -62,5 +62,3 @@ docker-compose.yml
 README.md
 AGENTS.md
 
-# Wiki sync service (separate project)
-wiki_sync_service/

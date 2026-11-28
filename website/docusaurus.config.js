@@ -218,6 +218,16 @@ const config = {
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
+      // Deprecation notice shown on every page. This version of the system is
+      // paused and no longer supported; a new system is being built.
+      announcementBar: {
+        id: 'deprecated-2026-11',
+        content:
+          '⚠️ <b>Daily Papers Digest đã tạm dừng hoạt động.</b> Phiên bản này không còn được hỗ trợ và sẽ không được cập nhật nữa. Một hệ thống mới đang được xây dựng để thay thế.',
+        backgroundColor: '#b45309',
+        textColor: '#ffffff',
+        isCloseable: false,
+      },
       colorMode: {
         respectPrefersColorScheme: true,
       },
