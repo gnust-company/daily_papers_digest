@@ -1,0 +1,5 @@
+node_modules
+dist
+# Generated from ../summaries by `npm run mock`
+public/mock
+tsconfig.tsbuildinfo

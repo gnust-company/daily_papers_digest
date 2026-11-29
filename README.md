@@ -6,6 +6,8 @@
 >
 > **This project is paused and this version is no longer supported** (as of 2026-11-28).
 > The current digest pipeline and GitHub Pages site will no longer be updated or maintained. A new system is being built to replace it.
+>
+> **v2** (đang phát triển): `backend/`, `worker/`, `frontend/`, một `docker-compose.yml`. Xem [docs/v2/RUNBOOK.md](docs/v2/RUNBOOK.md). Stack v1 chuyển sang `docker-compose.v1.yml`.
 
 An automated tool that fetches, downloads, summarizes, and manages daily trending papers from Hugging Face with database persistence and MinIO object storage integration.
 

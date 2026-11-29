@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+  :root { --bg:#ffffff; --ink:#1b1a17; --ink2:#6b675f; --line:#e7e3db; --acc:#a3462b; --cool:#35577a; --soft:#f3f1ec; }
+  @media (prefers-color-scheme: dark) { :root:not(.light) { --bg:#1c1b19; --ink:#ece8e0; --ink2:#a8a398; --line:#33302c; --acc:#db8a69; --cool:#92b4d6; --soft:#24221f; } }
+  html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; }
+  canvas { display:block; width:100%; height:100%; }
+  :root.dark { --bg:#1c1b19; --ink:#ece8e0; --ink2:#a8a398; --line:#33302c; --acc:#db8a69; --cool:#92b4d6; --soft:#24221f; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+if (location.hash === '#dark' || location.hash === '#light') document.documentElement.classList.add(location.hash.slice(1));
+// Concept animation: window-wise autoregressive diffusion with accepted-only memory updates.
+const c = document.getElementById('c'), x = c.getContext('2d');
+let W, H;
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function size() { const d = devicePixelRatio || 1; W = c.clientWidth; H = c.clientHeight; c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0); }
+new ResizeObserver(size).observe(c); size();
+
+const WIN = 5, PTS = 14, DEN = 2.4, ACC = 1.4; // seconds per denoise / accept phase
+const traj = t => Math.sin(t * 0.9) * 0.55 + Math.sin(t * 2.3) * 0.18;
+const mamba = Array.from({ length: 8 }, (_, i) => 0.2 + 0.1 * i % 0.6);
+const slots = [0, 0, 0, 0];
+let lastWin = -1;
+
+const fs = n => Math.max(n, n * H / 340);
+function frame(now) {
+  const t = now / 1000, cycle = DEN + ACC, w = Math.floor(t / cycle) % WIN, ph = (t % cycle);
+  const denoising = ph < DEN, k = denoising ? ph / DEN : 1;
+  if (w !== lastWin) { if (w === 0) { slots.fill(0); mamba.forEach((_, i) => mamba[i] = 0.2); } lastWin = w; }
+
+  x.clearRect(0, 0, W, H);
+  const L = 28, R = W - 28, top = 50, th = H * 0.36, ww = (R - L) / WIN;
+  x.font = `500 ${fs(14)}px Georgia, serif`; x.fillStyle = css('--ink'); x.textAlign = 'left';
+  x.fillText('Quỹ đạo chuyển động, sinh theo từng cửa sổ', L, 28);
+  x.font = `${fs(12)}px system-ui, sans-serif`; x.fillStyle = denoising ? css('--acc') : css('--cool'); x.textAlign = 'right';
+  x.fillText(denoising ? `cửa sổ ${w + 1}: đang khử nhiễu, bộ nhớ đóng băng` : `cửa sổ ${w + 1}: đã chấp nhận, cập nhật bộ nhớ`, R, 28);
+
+  for (let i = 0; i < WIN; i++) {
+    const x0 = L + i * ww, mid = top + th / 2;
+    x.strokeStyle = css('--line'); x.lineWidth = 1; x.strokeRect(x0 + 3, top, ww - 6, th);
+    if (i < w || (i === w && !denoising)) { x.fillStyle = css('--soft'); x.fillRect(x0 + 4, top + 1, ww - 8, th - 2); }
+    if (i > w) continue;
+    const settle = i < w ? 1 : k;
+    x.beginPath();
+    for (let j = 0; j < PTS; j++) {
+      const s = (i * PTS + j) / (WIN * PTS) * 12, jitter = (1 - settle) * (Math.sin(t * 13 + j * 7 + i) * 0.5);
+      const px = x0 + 10 + j / (PTS - 1) * (ww - 20), py = mid - (traj(s) + jitter) * th * 0.4;
+      if (i === w && denoising) { x.fillStyle = css('--acc'); x.globalAlpha = 0.35 + 0.65 * settle; x.beginPath(); x.arc(px, py, 2.4, 0, 7); x.fill(); x.globalAlpha = 1; }
+      else { j ? x.lineTo(px, py) : (x.beginPath(), x.moveTo(px, py)); }
+    }
+    if (!(i === w && denoising)) { x.strokeStyle = css('--ink'); x.lineWidth = 2; x.stroke(); }
+  }
+
+  // memory row
+  const my = top + th + 46, half = (R - L) / 2 - 12;
+  x.textAlign = 'left'; x.fillStyle = css('--ink'); x.font = `500 ${fs(13)}px Georgia, serif`;
+  x.fillText('Trạng thái Mamba (kích thước cố định)', L, my - 10);
+  x.fillText('Ô nhớ PCM (ghi có cổng)', L + half + 24, my - 10);
+  const pulse = !denoising ? Math.min(1, (ph - DEN) / ACC * 1.6) : 0;
+  if (!denoising && pulse > 0.95 && slots[w % 4] < 0.99) { slots[w % 4] = Math.min(1, 0.45 + 0.55 * (w / WIN + 0.3)); mamba.forEach((_, i) => mamba[i] = 0.25 + 0.7 * Math.abs(Math.sin(w * 1.7 + i))); }
+  const cw = half / 8;
+  for (let i = 0; i < 8; i++) {
+    x.fillStyle = css('--cool'); x.globalAlpha = 0.15 + 0.85 * mamba[i] * (denoising ? 1 : 0.7 + 0.3 * pulse);
+    x.fillRect(L + i * cw + 2, my, cw - 4, 34); x.globalAlpha = 1;
+    x.strokeStyle = css('--line'); x.strokeRect(L + i * cw + 2, my, cw - 4, 34);
+  }
+  const sw = half / 4;
+  for (let i = 0; i < 4; i++) {
+    const sx = L + half + 24 + i * sw;
+    x.strokeStyle = css('--line'); x.strokeRect(sx + 3, my, sw - 6, 34);
+    x.fillStyle = css('--acc'); x.globalAlpha = slots[i] * 0.85; x.fillRect(sx + 4, my + 1, sw - 8, 32); x.globalAlpha = 1;
+    x.fillStyle = css('--ink2'); x.font = `${fs(11)}px system-ui, sans-serif`; x.textAlign = 'center';
+    x.fillText(`slot ${i + 1}`, sx + sw / 2, my + 52);
+  }
+  // arrow from current window to memory when accepted
+  if (!denoising) {
+    const ax = L + w * ww + ww / 2;
+    x.strokeStyle = css('--cool'); x.lineWidth = 1.5; x.setLineDash([4, 4]); x.globalAlpha = pulse;
+    x.beginPath(); x.moveTo(ax, top + th + 4); x.lineTo(ax, my - 26); x.stroke(); x.setLineDash([]); x.globalAlpha = 1;
+  }
+  x.textAlign = 'left'; x.fillStyle = css('--ink2'); x.font = `${fs(11.5)}px system-ui, sans-serif`;
+  x.fillText('Attention của cửa sổ sau đọc: cache gần (cửa sổ trượt) + ô PCM (lịch sử xa)', L, H - 14);
+  requestAnimationFrame(frame);
+}
+frame(performance.now()); // draw the first frame immediately (thumbnails, throttled tabs)
+</script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+name: Deploy
+
+# Server: self-hosted runner `runner-79` (116.118.44.79) runs docker compose
+#   (Postgres, API, Caddy TLS for the API host, worker, nightly backup).
+# Reader + admin UI: GitHub Pages, calling the API at https://$API_DOMAIN.
+#
+# Repository secrets (Settings → Secrets and variables → Actions → Secrets):
+#   POSTGRES_PASSWORD   internal DB password (never leaves the server)
+#   SECRET_KEY          signs admin login tokens
+#   ADMIN_PASSWORD      admin password, used to create the account on the FIRST start only
+#   DP_WORKER_TOKEN     dpw_… token the compose worker uses; registered here by `dp-admin ensure-worker`
+#   CLAUDE_CODE_OAUTH_TOKEN   optional (`claude setup-token`), instead of logging in inside the container
+# Repository variables (→ Variables):
+#   API_DOMAIN          default 116-118-44-79.sslip.io (any hostname whose A record is the server IP)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - worker/**
+      - frontend/**
+      - docker-compose.yml
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to deploy
+        type: choice
+        options: [all, server, pages]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  API_DOMAIN: ${{ vars.API_DOMAIN || '116-118-44-79.sslip.io' }}
+  PAGES_ORIGIN: https://${{ github.repository_owner }}.github.io
+
+jobs:
+  server:
+    if: github.event_name == 'push' || inputs.target != 'pages'
+    runs-on: [self-hosted, runner-79]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preflight
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
+        run: |
+          missing=""
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
+          case "$DP_WORKER_TOKEN" in dpw_*) ;; *) echo "::error::DP_WORKER_TOKEN must start with dpw_"; exit 1;; esac
+          # It is embedded in DATABASE_URL, so keep it URL-safe.
+          [[ "$POSTGRES_PASSWORD" =~ ^[A-Za-z0-9_-]{16,}$ ]] || { echo "::error::POSTGRES_PASSWORD: use 16+ letters/digits/_/- only"; exit 1; }
+          docker info >/dev/null 2>&1 || { echo "::error::Docker is not usable by the runner user ($(id -un)). Install Docker and add the user to the docker group."; exit 1; }
+          docker compose version
+          # Ports 80/443 must be free for Caddy, or already ours from a previous deploy.
+          for port in 80 443; do
+            owner=$(docker ps --filter "publish=$port" --format '{{.Names}}' | head -1)
+            if [ -n "$owner" ] && [ "${owner#daily-papers-}" = "$owner" ]; then
+              echo "::error::Port $port is used by container $owner"; exit 1
+            fi
+            if [ -z "$owner" ] && (ss -ltnH "( sport = :$port )" 2>/dev/null | grep -q .); then
+              echo "::error::Port $port is already in use on the host (not by Docker). Free it for Caddy."; exit 1
+            fi
+          done
+
+      - name: Write .env (from secrets; never committed, recreated every deploy)
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          DOMAIN: ${{ env.API_DOMAIN }}
+          CORS_ORIGINS: ${{ env.PAGES_ORIGIN }}
+        run: |
+          umask 077
+          : > .env
+          # Single quotes: docker compose reads them literally (no $ interpolation, # is not a comment).
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS; do
+            case "${!v}" in *"'"*|*$'\n'*) echo "::error::$v must not contain a single quote or newline"; exit 1;; esac
+            printf "%s='%s'\n" "$v" "${!v}" >> .env
+          done
+
+      - name: Build images
+        run: docker compose build --pull
+
+      - name: Start database and API (runs migrations)
+        run: |
+          docker compose up -d --remove-orphans db api
+          for i in $(seq 1 60); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q api)" 2>/dev/null || true)
+            [ "$state" = healthy ] && break
+            sleep 3
+          done
+          if [ "$state" != healthy ]; then docker compose logs --tail 80 api; echo "::error::API did not become healthy"; exit 1; fi
+
+      - name: Register worker token
+        env:
+          DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
+        # Passed only to this one command; the api service itself never holds the worker token.
+        run: docker compose exec -T -e DP_WORKER_TOKEN api dp-admin ensure-worker server
+
+      - name: Start web, worker, backup
+        run: docker compose up -d --remove-orphans web worker backup
+
+      - name: Check TLS certificate and API locally
+        # --resolve: test Caddy on this host without relying on hairpin NAT. A valid certificate
+        # also proves Let's Encrypt reached ports 80/443 from the Internet.
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 10 --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN/api/health" >/dev/null; then
+              echo "https://$API_DOMAIN/api/health OK (valid certificate)"; exit 0
+            fi
+            sleep 6
+          done
+          docker compose logs --tail 60 web
+          echo "::error::No valid HTTPS for $API_DOMAIN yet. Ports 80 and 443 must be reachable from the Internet (server firewall / router / cloud security group) and $API_DOMAIN must resolve to the server IP."
+          exit 1
+
+      - name: Status
+        if: always()
+        run: |
+          docker compose ps
+          docker image prune -f >/dev/null
+
+  pages-build:
+    if: github.event_name == 'push' || inputs.target != 'server'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build
+        working-directory: frontend
+        env:
+          VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_API_BASE: https://${{ env.API_DOMAIN }}
+        run: |
+          npm ci
+          npm run build
+          rm -rf dist/mock
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+
+  pages-deploy:
+    needs: [pages-build, server]
+    # Publish even when only the Pages build ran (target=pages), never after a failed server deploy.
+    if: always() && needs.pages-build.result == 'success' && needs.server.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: API reachable from the Internet
+        run: |
+          for i in $(seq 1 10); do
+            curl -fsS --max-time 15 "https://$API_DOMAIN/api/health" && exit 0
+            sleep 10
+          done
+          echo "::warning::https://$API_DOMAIN is not reachable from GitHub's network; the site will load but show no data."
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,76 @@
+name: Migrate legacy data (v1 → v2)
+
+# One-off (safe to re-run): imports every v1 digest into the v2 Postgres on the server.
+#
+# Source: the v1 Markdown digests in MinIO (summaries/YYYY/MM/daily_digest_*.md), the same
+# files the old Docusaurus site was built from. They carry everything v2 keeps per paper
+# (title, authors, upvotes, links, tags, problem / idea / analogy / results / conclusion) plus
+# the digest day, which the v1 Postgres tables do not record per paper.
+#
+# Idempotent: papers already in v2 (by arXiv id) are skipped, so a re-run only adds what is missing.
+# Uses the existing MINIO_* repository secrets.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: [self-hosted, runner-79]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Containers are addressed by name (compose project `daily-papers`): this job has no .env,
+      # so it does not call docker compose.
+      - name: Check the v2 stack is running
+        run: |
+          [ "$(docker inspect -f '{{.State.Health.Status}}' daily-papers-api-1 2>/dev/null)" = healthy ] || {
+            echo "::error::daily-papers-api-1 is not running/healthy. Run the Deploy workflow first."; exit 1; }
+
+      - name: Pull v1 digests from MinIO
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.MINIO_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MINIO_SECRET_KEY }}
+          MINIO_ENDPOINT: ${{ secrets.MINIO_ENDPOINT }}
+          MINIO_BUCKET: ${{ secrets.MINIO_BUCKET }}
+          MINIO_SECURE: ${{ vars.MINIO_SECURE || 'true' }}
+        run: |
+          scheme=https; [ "$MINIO_SECURE" = false ] && scheme=http
+          rm -rf legacy && mkdir -p legacy/summaries legacy/out
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION=us-east-1 -e HOME=/tmp \
+            -v "$PWD/legacy/summaries:/data" \
+            amazon/aws-cli:2.22.35 s3 sync "s3://$MINIO_BUCKET/summaries" /data \
+            --endpoint-url "$scheme://$MINIO_ENDPOINT" --only-show-errors
+          n=$(find legacy/summaries -name 'daily_digest_*.md' | wc -l)
+          echo "Pulled $n digest files"
+          [ "$n" -gt 0 ] || { echo "::error::No digests found in s3://$MINIO_BUCKET/summaries"; exit 1; }
+
+      - name: Parse Markdown into paper JSON
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD/frontend/scripts:/scripts:ro" -v "$PWD/legacy:/legacy" \
+            python:3.12-slim python -I /scripts/build_mock_data.py --src /legacy/summaries --out /legacy/out
+
+      - name: Import into Postgres (and build the search index)
+        run: |
+          docker exec -u 0 daily-papers-api-1 rm -rf /tmp/legacy
+          docker cp legacy/out daily-papers-api-1:/tmp/legacy
+          docker exec daily-papers-api-1 dp-admin import-legacy /tmp/legacy
+          docker exec -u 0 daily-papers-api-1 rm -rf /tmp/legacy
+          rm -rf legacy
+
+      - name: Summary
+        run: |
+          docker exec daily-papers-db-1 psql -U dp -d dp -At -c \
+            "select 'papers: ' || count(*) from papers union all
+             select 'catalogued days: ' || count(distinct digest_date) from digest_entries where status = 'accepted' union all
+             select 'tags: ' || count(*) from tags union all
+             select 'search index rows: ' || count(*) from paper_search" | tee -a "$GITHUB_STEP_SUMMARY"
