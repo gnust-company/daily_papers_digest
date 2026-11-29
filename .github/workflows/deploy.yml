@@ -81,13 +81,19 @@ jobs:
             echo "port $port: ${who:-free} ${server}"
           done
           p443=$(in_use 443); p80=$(in_use 80)
-          case "$p443" in ""|ours) ;; *) echo "::error::Port 443 is used by $p443. Caddy needs it for HTTPS."; exit 1;; esac
-          http_port=80
-          case "$p80" in ""|ours) ;; *)
-            http_port=8080
-            echo "::warning::Port 80 is used by $p80; publishing Caddy's port 80 on 8080 instead (certificate via TLS-ALPN on 443)."
-          ;; esac
-          echo "HTTP_PORT=$http_port" >> "$GITHUB_ENV"
+          if [ "$p443" = host ]; then
+            # A web server on the host (e.g. nginx) owns 443: it terminates TLS for $API_DOMAIN and
+            # proxies to Caddy, which then listens on plain HTTP at 127.0.0.1:8088 only.
+            mode=host-proxy
+            { echo "PROXY_MODE=host"; echo "CADDY_DOMAIN=:80"; echo "HTTP_BIND=127.0.0.1"; echo "HTTP_PORT=8088"; echo "HTTPS_PORT=8443"; } >> "$GITHUB_ENV"
+          else
+            case "$p443" in ""|ours) ;; *) echo "::error::Port 443 is used by $p443."; exit 1;; esac
+            mode=caddy-tls
+            http_port=80
+            case "$p80" in ""|ours) ;; *) http_port=8080; echo "::warning::Port 80 is used by $p80; Caddy gets its certificate via TLS-ALPN on 443.";; esac
+            { echo "PROXY_MODE=caddy"; echo "CADDY_DOMAIN=$API_DOMAIN"; echo "HTTP_BIND=0.0.0.0"; echo "HTTP_PORT=$http_port"; echo "HTTPS_PORT=443"; } >> "$GITHUB_ENV"
+          fi
+          echo "TLS mode: $mode"
 
       - name: Write .env (from secrets; never committed, recreated every deploy)
         env:
@@ -96,13 +102,13 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          DOMAIN: ${{ env.API_DOMAIN }}
+          DOMAIN: ${{ env.CADDY_DOMAIN }}
           CORS_ORIGINS: ${{ env.PAGES_ORIGIN }}
         run: |
           umask 077
           : > .env
           # Single quotes: docker compose reads them literally (no $ interpolation, # is not a comment).
-          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS HTTP_PORT; do
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS HTTP_BIND HTTP_PORT HTTPS_PORT; do
             case "${!v}" in *"'"*|*$'\n'*) echo "::error::$v must not contain a single quote or newline"; exit 1;; esac
             printf "%s='%s'\n" "$v" "${!v}" >> .env
           done
@@ -129,19 +135,56 @@ jobs:
       - name: Start web, worker, backup
         run: docker compose up -d --remove-orphans web worker backup
 
-      - name: Check TLS certificate and API locally
-        # --resolve: test Caddy on this host without relying on hairpin NAT. A valid certificate
-        # also proves Let's Encrypt reached ports 80/443 from the Internet.
+      - name: Check the API
         run: |
-          for i in $(seq 1 40); do
+          if [ "$PROXY_MODE" = host ]; then
+            for i in $(seq 1 30); do
+              curl -fsS --max-time 5 http://127.0.0.1:8088/api/health >/dev/null && break; sleep 3
+            done
+            curl -fsS --max-time 5 http://127.0.0.1:8088/api/health >/dev/null || { docker compose logs --tail 60 web; echo "::error::Caddy is not answering on 127.0.0.1:8088"; exit 1; }
+            echo "Caddy OK on http://127.0.0.1:8088"
             if curl -fsS --max-time 10 --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN/api/health" >/dev/null; then
-              echo "https://$API_DOMAIN/api/health OK (valid certificate)"; exit 0
+              echo "https://$API_DOMAIN/api/health OK through the host web server"
+            else
+              cat >> "$GITHUB_STEP_SUMMARY" <<MD
+          ### One-time setup: route https://$API_DOMAIN through the host's nginx
+          nginx on this server owns ports 80/443. Add this site, then get a certificate:
+          \`\`\`nginx
+          # /etc/nginx/sites-available/daily-papers
+          server {
+              listen 80;
+              server_name $API_DOMAIN;
+              client_max_body_size 5m;
+              location / {
+                  proxy_pass http://127.0.0.1:8088;
+                  proxy_set_header Host \$host;
+                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto \$scheme;
+                  proxy_read_timeout 120s;
+              }
+          }
+          \`\`\`
+          \`\`\`bash
+          sudo ln -s /etc/nginx/sites-available/daily-papers /etc/nginx/sites-enabled/
+          sudo nginx -t && sudo systemctl reload nginx
+          sudo certbot --nginx -d $API_DOMAIN --redirect
+          \`\`\`
+          MD
+              echo "::warning::https://$API_DOMAIN is not routed yet. nginx owns 80/443 on this host: add the site from the run summary and run certbot (one time)."
             fi
-            sleep 6
-          done
-          docker compose logs --tail 60 web
-          echo "::error::No valid HTTPS for $API_DOMAIN yet. Ports 80 and 443 must be reachable from the Internet (server firewall / router / cloud security group) and $API_DOMAIN must resolve to the server IP."
-          exit 1
+          else
+            # --resolve: test Caddy on this host without hairpin NAT; a valid certificate also proves
+            # Let's Encrypt reached the server from the Internet.
+            for i in $(seq 1 40); do
+              if curl -fsS --max-time 10 --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN/api/health" >/dev/null; then
+                echo "https://$API_DOMAIN/api/health OK (valid certificate)"; exit 0
+              fi
+              sleep 6
+            done
+            docker compose logs --tail 60 web
+            echo "::error::No valid HTTPS for $API_DOMAIN. Port 443 must be reachable from the Internet."
+            exit 1
+          fi
 
       - name: Status
         if: always()

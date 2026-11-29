@@ -1,6 +1,14 @@
 # API host. DOMAIN=api.example.com → automatic HTTPS. DOMAIN=:80 → plain HTTP (local).
 #   /api/*   → FastAPI (the GitHub Pages reader fetches public data from here)
 #   /admin   → admin UI (password login); this SPA build includes it, the Pages build does not
+{
+	servers {
+		# Behind the host's nginx (private Docker gateway address) take the client IP from
+		# X-Forwarded-For, so the login rate limit counts real clients. Public peers are never trusted.
+		trusted_proxies static private_ranges
+	}
+}
+
 {$DOMAIN::80} {
 	encode zstd gzip
 
