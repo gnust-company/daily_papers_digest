@@ -1,8 +1,6 @@
-# API host. DOMAIN=api.example.com → automatic HTTPS; DOMAIN=:80 → plain HTTP (local).
-#
-#   /api/*               → FastAPI (the GitHub Pages site reads public data from here)
-#   /{ADMIN_PATH}/…      → the full SPA incl. the admin UI; the path is a secret only the owner knows
-#   anything else        → redirect to the public site (nothing on this host reveals the admin path)
+# API host. DOMAIN=api.example.com → automatic HTTPS. DOMAIN=:80 → plain HTTP (local).
+#   /api/*   → FastAPI (the GitHub Pages reader fetches public data from here)
+#   /admin   → admin UI (password login); this SPA build includes it, the Pages build does not
 {$DOMAIN::80} {
 	encode zstd gzip
 
@@ -10,20 +8,12 @@
 		reverse_proxy api:8000
 	}
 
-	@adminroot path /{$ADMIN_PATH} /{$ADMIN_PATH}/
-	redir @adminroot /{$ADMIN_PATH}/admin 302
-
-	handle_path /{$ADMIN_PATH}/* {
+	handle {
 		root * /srv
 		try_files {path} /index.html
 		file_server
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
-		header X-Robots-Tag "noindex, nofollow"
-	}
-
-	handle {
-		redir {$PUBLIC_SITE:https://gnust-company.github.io/daily_papers_digest/} 302
 	}
 
 	header {

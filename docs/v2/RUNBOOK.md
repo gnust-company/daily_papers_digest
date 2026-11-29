@@ -24,9 +24,8 @@ GitHub Pages  https://gnust-company.github.io/daily_papers_digest/   trang đọ
       ▼
 116.118.44.79 (runner-79)  docker compose -p daily-papers
   web (Caddy, TLS cho API_DOMAIN)
-    /api/*                → api (FastAPI) → db (Postgres 16 + FTS)
-    /<ADMIN_PATH>/admin   → Admin (chỉ bạn biết đường dẫn này)
-    mọi đường dẫn khác    → chuyển về trang Pages
+    /api/*    → api (FastAPI) → db (Postgres 16 + FTS)
+    /admin    → Admin (đăng nhập bằng mật khẩu)
   worker (Kimi Code / Claude Code)   backup (pg_dump hằng đêm)
 ```
 
@@ -42,12 +41,10 @@ GitHub Pages  https://gnust-company.github.io/daily_papers_digest/   trang đọ
 - `.github/workflows/migrate-legacy.yml`: chạy tay **một lần** sau lần deploy đầu.
   - Kéo toàn bộ digest v1 từ MinIO (dùng các secret `MINIO_*` có sẵn), parse rồi nhập vào Postgres và dựng chỉ mục tìm kiếm.
   - Chạy lại không sao: bài đã có thì bỏ qua.
-- **Secrets** cần có: `POSTGRES_PASSWORD`, `SECRET_KEY`, `ADMIN_PASSWORD`, `DP_WORKER_TOKEN`, `ADMIN_PATH`. `CLAUDE_CODE_OAUTH_TOKEN` là tuỳ chọn.
-- **Admin** ở `https://<API_DOMAIN>/<ADMIN_PATH>/admin`, ví dụ `https://116-118-44-79.sslip.io/<ADMIN_PATH>/admin`.
-  - Bản build Pages (`VITE_ADMIN=false`) không chứa route hay bất kỳ dòng code Admin nào; workflow kiểm tra điều này mỗi lần build.
+- **Secrets** cần có: `POSTGRES_PASSWORD`, `SECRET_KEY`, `ADMIN_PASSWORD`, `DP_WORKER_TOKEN`. `CLAUDE_CODE_OAUTH_TOKEN` là tuỳ chọn.
+- **Admin** ở `https://<API_DOMAIN>/admin` (ví dụ `https://116-118-44-79.sslip.io/admin`), đăng nhập bằng `ADMIN_PASSWORD`.
+  - Trang Pages không có tab hay code Admin (`VITE_ADMIN=false`); workflow kiểm tra điều này mỗi lần build.
   - CORS chỉ cho phép trang Pages gọi `GET` không kèm header, nên trang Pages không gửi được token tới API Admin.
-  - Đường dẫn bí mật chỉ là một lớp che thêm; Admin vẫn bắt đăng nhập bằng mật khẩu.
-  - Đổi `ADMIN_PATH` rồi chạy lại Deploy thì đường dẫn cũ hết dùng được.
 - **Variable** `API_DOMAIN`: mặc định là `116-118-44-79.sslip.io`. sslip.io là DNS công cộng trỏ tên đó về đúng IP; có tên miền riêng thì đặt tên đó vào biến này.
 - Máy chủ cần: Docker và Compose v2 (user của runner thuộc nhóm `docker`), cổng **80 và 443 mở ra Internet** (Let's Encrypt và người đọc đều cần).
 
