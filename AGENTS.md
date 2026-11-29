@@ -3,6 +3,8 @@
 
 This document provides essential information for AI coding agents working on the Daily Papers Tool project.
 
+> **v2 đang thay thế hệ thống này.** Code mới ở `backend/` (FastAPI, clean architecture), `worker/` (dp-worker + Kimi Code / Claude Code), `frontend/` và `docker-compose.yml`. Xem `docs/v2/PLAN.md`, `docs/v2/WORKER.md`, `docs/v2/RUNBOOK.md`. Phần dưới đây mô tả v1 (deprecated, chạy bằng `docker-compose.v1.yml`).
+
 ## Project Overview
 
 **Daily Papers Tool** is an automated Python application that fetches, downloads, summarizes, and manages daily trending AI/ML papers from Hugging Face. It uses LLM-powered summarization via **NVIDIA NIM (OpenAI-compatible)** with **LangGraph** orchestration, and stores data in PostgreSQL with MinIO object storage integration.
@@ -125,7 +127,7 @@ python scheduler_service.py --run-now --date 2026-01-02
 #### Option 2: Docker (Recommended for Production)
 ```bash
 # Build and start the scheduler container
-docker-compose up -d
+docker compose -f docker-compose.v1.yml up -d
 
 # View logs
 docker-compose logs -f daily-papers-scheduler

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+  :root { --bg:#ffffff; --ink:#1b1a17; --ink2:#6b675f; --line:#e7e3db; --bad:#a3462b; --ok:#3d6a4c; }
+  @media (prefers-color-scheme: dark) { :root:not(.light) { --bg:#1c1b19; --ink:#ece8e0; --ink2:#a8a398; --line:#33302c; --bad:#db8a69; --ok:#8cbf98; } }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font-family: Georgia, serif; overflow:hidden; }
+  canvas { display:block; width:100%; height:100%; }
+  :root.dark { --bg:#1c1b19; --ink:#ece8e0; --ink2:#a8a398; --line:#33302c; --bad:#db8a69; --ok:#8cbf98; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+if (location.hash === '#dark' || location.hash === '#light') document.documentElement.classList.add(location.hash.slice(1));
+// Concept animation: sheared (GDN-2) vs symmetric (Stable GDN-2) state transitions.
+const c = document.getElementById('c'), x = c.getContext('2d');
+let W, H, dpr;
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function size() { dpr = devicePixelRatio || 1; W = c.clientWidth; H = c.clientHeight; c.width = W * dpr; c.height = H * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0); }
+new ResizeObserver(size).observe(c); size();
+
+const T = 60;
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+// Precompute a run for each model.
+function simulate(stable) {
+  const r = rng(7); let s = [0.4, 0.2]; const norms = [], mats = [];
+  for (let t = 0; t < T; t++) {
+    const th = r() * Math.PI * 2, k = [Math.cos(th), Math.sin(th)];
+    const g = 0.55 + 0.35 * r(), decay = 0.985 + 0.015 * r();
+    let M;
+    if (stable) { // symmetric: I - g k k^T, eigenvalues in [1-g, 1]
+      M = [[1 - g * k[0] * k[0], -g * k[0] * k[1]], [-g * k[1] * k[0], 1 - g * k[1] * k[1]]].map(row => row.map(v => v * decay));
+    } else {     // read and erase directions differ: a rotated shear, singular value > 1
+      const sh = 0.95 + 0.25 * r(), c0 = Math.cos(th), s0 = Math.sin(th);
+      const S = [[1 - 0.3 * g, sh], [0, 1 - 0.3 * g]];
+      const Rm = [[c0, -s0], [s0, c0]], Rt = [[c0, s0], [-s0, c0]];
+      const mul = (A, B) => [[A[0][0]*B[0][0]+A[0][1]*B[1][0], A[0][0]*B[0][1]+A[0][1]*B[1][1]], [A[1][0]*B[0][0]+A[1][1]*B[1][0], A[1][0]*B[0][1]+A[1][1]*B[1][1]]];
+      M = mul(mul(Rm, S), Rt).map(row => row.map(v => v * 1.0));
+    }
+    const w = stable ? 0.22 : 0.3;
+    s = [M[0][0] * s[0] + M[0][1] * s[1] + w * (r() - 0.5) * 2, M[1][0] * s[0] + M[1][1] * s[1] + w * (r() - 0.5) * 2];
+    norms.push(Math.hypot(s[0], s[1])); mats.push(M);
+  }
+  return { norms, mats };
+}
+const runs = [simulate(false), simulate(true)];
+
+function panel(i, ox, pw, t, p) {
+  const run = runs[i], color = i ? css('--ok') : css('--bad');
+  const cx = ox + pw / 2, cy = H * 0.34, R = Math.min(pw, H) * 0.16;
+  x.fillStyle = css('--ink'); x.font = `500 ${Math.max(13, H * 0.042)}px Georgia, serif`; x.textAlign = 'center';
+  x.fillText(i ? 'Stable GDN-2' : 'GDN-2', cx, H * 0.08);
+  x.fillStyle = css('--ink2'); x.font = `${Math.max(11, H * 0.032)}px system-ui, sans-serif`;
+  x.fillText(i ? 'đọc = xoá  →  không kéo dài' : 'đọc ≠ xoá  →  bị xô lệch', cx, H * 0.08 + Math.max(16, H * 0.05));
+
+  // unit circle and its image under the current transition
+  x.strokeStyle = css('--line'); x.lineWidth = 1; x.setLineDash([3, 4]);
+  x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); x.setLineDash([]);
+  const A = run.mats[Math.min(t, T - 1)], B = run.mats[Math.min(t + 1, T - 1)];
+  const M = A.map((row, a) => row.map((v, b) => v + (B[a][b] - v) * p));
+  x.strokeStyle = color; x.lineWidth = 1.8; x.beginPath();
+  for (let k = 0; k <= 64; k++) {
+    const a = k / 64 * Math.PI * 2, u = Math.cos(a), v = Math.sin(a);
+    const px = cx + R * (M[0][0] * u + M[0][1] * v), py = cy - R * (M[1][0] * u + M[1][1] * v);
+    k ? x.lineTo(px, py) : x.moveTo(px, py);
+  }
+  x.stroke();
+
+  // norm over time
+  const gx = ox + 24, gy = H * 0.62, gw = pw - 48, gh = H * 0.28, cap = 6;
+  x.strokeStyle = css('--line'); x.beginPath(); x.moveTo(gx, gy); x.lineTo(gx, gy + gh); x.lineTo(gx + gw, gy + gh); x.stroke();
+  x.fillStyle = css('--ink2'); x.textAlign = 'left'; x.font = '11px system-ui, sans-serif';
+  x.fillText('độ lớn state ‖S‖', gx + 4, gy + 10);
+  x.textAlign = 'right'; x.fillText('bước t', gx + gw, gy + gh + 16);
+  x.strokeStyle = color; x.lineWidth = 2; x.beginPath();
+  const n = Math.min(t + 1, T);
+  for (let k = 0; k < n; k++) {
+    const v = Math.min(run.norms[k], cap), px = gx + (k / (T - 1)) * gw, py = gy + gh - (v / cap) * gh;
+    k ? x.lineTo(px, py) : x.moveTo(px, py);
+  }
+  x.stroke();
+  if (run.norms[n - 1] > cap) { x.fillStyle = color; x.textAlign = 'left'; x.fillText('bùng nổ ↑', gx + (n / T) * gw - 30, gy + 4); }
+}
+
+let start = performance.now();
+function frame(now) {
+  const el = Math.max(0, now - start) / 1000, step = el / 0.22, t = Math.floor(step) % (T + 12), p = step % 1;
+  x.clearRect(0, 0, W, H);
+  const pw = W / 2;
+  panel(0, 0, pw, Math.min(t, T - 1), p);
+  panel(1, pw, pw, Math.min(t, T - 1), p);
+  x.strokeStyle = css('--line'); x.beginPath(); x.moveTo(pw, 20); x.lineTo(pw, H - 20); x.stroke();
+  requestAnimationFrame(frame);
+}
+frame(performance.now()); // draw the first frame immediately (thumbnails, throttled tabs)
+</script>
+</body>
+</html>

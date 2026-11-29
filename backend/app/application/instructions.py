@@ -1,0 +1,80 @@
+"""The AGENTS.md written into each job workspace. Rendered server-side so admin settings apply."""
+
+from __future__ import annotations
+
+from ..domain.models import AppSettings, Paper
+
+KICKOFF_PROMPT = (
+    "Bạn đang biên mục một bài báo khoa học cho Daily Papers. "
+    "Đọc AGENTS.md trong thư mục hiện tại rồi làm đúng theo đó, đến khi `dp submit` báo thành công "
+    "hoặc bạn đã `dp reject`. Không hỏi lại người dùng."
+)
+
+
+def render(settings: AppSettings, paper: Paper) -> str:
+    excluded = "\n".join(f"- **{t.name}**: {t.description}" for t in settings.excluded_topics) or "- (chưa cấu hình)"
+    return f"""# Nhiệm vụ: biên mục bài {paper.id}
+
+Bạn là biên tập viên kỹ thuật của **Daily Papers**, viết cho người đọc là kỹ sư và nhà nghiên cứu AI người Việt.
+Đầu vào nằm trong thư mục này:
+
+- `paper.json`: metadata (tiêu đề, tác giả, abstract, link).
+- `paper.md`: toàn văn (chuyển từ arXiv HTML). Nếu thiếu thì đọc `paper.pdf`.
+
+Không cần và không nên truy cập internet: mọi thứ cần thiết đã có ở đây.
+
+## 1. Có nên biên mục bài này không?
+
+Từ chối bằng `dp reject --reason "<lý do cụ thể, 1–2 câu>"` nếu:
+
+- Bài là **survey / review / landscape / tổng hợp số liệu**, không có phương pháp hay kết quả mới.
+- Bài thuộc một chủ đề bị loại trừ:
+{excluded}
+
+Nếu từ chối thì dừng ở đó.
+
+## 2. Viết nội dung (tiếng Việt, giữ thuật ngữ tiếng Anh khi cần)
+
+Tạo `result.json`:
+
+```json
+{{
+  "main_problem": "markdown: bài giải quyết vấn đề gì, vì sao các cách cũ chưa ổn",
+  "main_idea": "markdown: ý tưởng cốt lõi, cơ chế hoạt động",
+  "analogy": "một ví dụ đời thường 1–3 câu (tuỳ chọn)",
+  "animation_caption": "markdown: diễn giải animation, người đọc nhìn thấy gì và nó nói lên điều gì",
+  "main_results": "markdown: kết quả chính kèm con số cụ thể so với baseline",
+  "conclusion": "markdown: kết luận, hạn chế, hướng tiếp theo",
+  "tags": ["Tag có sẵn 1", "Tag có sẵn 2", "..."]
+}}
+```
+
+- Ngắn gọn, dùng gạch đầu dòng và **in đậm** ý quan trọng. Không bịa số liệu.
+- Không viết phần "Brainstorming" hay ý tưởng bài báo/bằng sáng chế.
+
+## 3. Animation (bắt buộc)
+
+Tạo `animation.html`: một file HTML **tự chứa** minh hoạ trực quan *ý tưởng chính* (không phải vẽ lại biểu đồ kết quả).
+
+- Dưới {settings.animation_max_kb} KB. Chỉ HTML/CSS/JS thuần, vẽ bằng `<canvas>` hoặc `<svg>`.
+- **Không** tải bất cứ thứ gì từ bên ngoài (CDN, font, ảnh). Trang được nhúng trong iframe sandbox không có mạng.
+- Co giãn theo khung (dùng `ResizeObserver`), chạy lặp lại, nhìn rõ ở cả hai theme:
+  khung sẽ đặt class `light` hoặc `dark` trên thẻ `<html>`; định nghĩa màu cho `:root.light` và `:root.dark`.
+- Có chú thích ngắn ngay trong hình (nhãn, trục) để người xem hiểu không cần đọc chữ bên ngoài.
+- Vòng lặp phải bền: timestamp của `requestAnimationFrame` có thể nhỏ hơn `performance.now()` lúc khởi tạo,
+  nên kẹp thời gian `Math.max(0, now - start)`, và gọi `requestAnimationFrame` trước khi vẽ để một lỗi không làm dừng hình.
+- Vẽ ngay khung đầu tiên khi tải trang (thumbnail được chụp sau khoảng 2 giây).
+
+## 4. Chủ đề (tag)
+
+- **Luôn tìm trước**: `dp tags search "<từ khoá>"`. Dùng đúng tên tag đã có.
+- Chỉ khi không có tag phù hợp mới đề xuất: `dp tags propose "<Tên Tag>" --reason "<vì sao cần tag mới>"`.
+- Thấy một tag có tên chưa chuẩn thì có thể đề nghị đổi: `dp tags rename "<Tên cũ>" "<Tên mới>" --reason "..."`.
+- Chọn 3–6 tag.
+
+## 5. Kiểm tra và nộp
+
+1. `dp check` kiểm tra `result.json` và `animation.html` (schema, mở animation bằng trình duyệt, bắt lỗi console).
+2. Sửa hết lỗi được báo rồi chạy lại.
+3. `dp submit` để nộp. Khi lệnh báo thành công là xong việc.
+"""

@@ -1,40 +1,120 @@
+# Daily Papers v2: everything in one compose file.
+# Production: .github/workflows/deploy.yml writes .env from repository secrets and runs this
+# on the self-hosted runner; see docs/v2/RUNBOOK.md. By hand:
+#   cp .env.copy .env        # fill POSTGRES_PASSWORD, SECRET_KEY, ADMIN_PASSWORD, DOMAIN, DP_WORKER_TOKEN
+#   docker compose up -d --build
+#   docker compose exec -e DP_WORKER_TOKEN api dp-admin ensure-worker server   # registers the token from your shell env
+#   docker compose exec -it worker kimi login                # once; stored in the agent-home volume
+# Only `web` publishes ports (Caddy: TLS + /api). The v1 stack lives in docker-compose.v1.yml (deprecated).
+
+name: daily-papers
+
 services:
-  daily-papers-scheduler:
-    build: .
-    container_name: daily-papers-scheduler
+  db:
+    image: postgres:16-alpine
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
-      # Ensure Vietnam timezone
-      - TZ=Asia/Ho_Chi_Minh
-      # Optional: Run immediately on first startup
-      # - RUN_ON_STARTUP=true
+      POSTGRES_DB: dp
+      POSTGRES_USER: dp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8 --data-checksums"
+      TZ: Asia/Ho_Chi_Minh
+    # Modest settings for a small VPS; the working set (≈3k papers) fits in memory many times over.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=40
+      - -c
+      - log_min_duration_statement=500
+    shm_size: 256mb
     volumes:
-      # Persist scheduler logs
-      - ./logs:/app/logs
-      # Persist summaries output
-      - ./summaries:/app/summaries
-      # Persist papers (temporarily downloaded PDFs)
-      - ./papers:/app/papers
-      # Optional: Persist database if using SQLite (not recommended for production)
-      # - ./database:/app/database
-    # Use the host network directly. The scheduler makes long-lived HTTPS POSTs
-    # to NVIDIA NIM (very large LLM prompts), which stall and 504 under Docker's
-    # default bridge NAT. Host networking matches how the standalone script runs
-    # and removes the NAT/MTU layer between the container and the LLM endpoint.
-    # Note: network_mode: host is mutually exclusive with `networks:` and port
-    # mappings, and is Linux-only (on macOS/Windows it falls back to the VM).
-    network_mode: host
-    # Health check to ensure service is running
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import os; exit(0) if os.path.exists('logs/scheduler.log') else exit(1)"]
-      interval: 1m
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+      test: ["CMD-SHELL", "pg_isready -U dp -d dp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://dp:${POSTGRES_PASSWORD}@db:5432/dp
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # The GitHub Pages site calls the API from this origin.
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TZ: Asia/Ho_Chi_Minh
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-:80}  # admin UI at https://$DOMAIN/admin
+    ports:
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${HTTP_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./worker
+      args:
+        RUNNERS: ${WORKER_RUNNERS:-kimi,claude}
+    restart: unless-stopped
+    environment:
+      DP_SERVER: http://api:8000
+      DP_WORKER_TOKEN: ${DP_WORKER_TOKEN:-}
+      # Optional instead of `claude /login`: long-lived token from `claude setup-token`.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+    volumes:
+      - agent-home:/home/agent
+    tmpfs:
+      - /work:size=2g,uid=10002
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      api:
+        condition: service_healthy
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    entrypoint: ["sh", "-c"]
+    # Nightly custom-format dump into the `backups` volume (prune old files yourself).
+    command: ["while true; do pg_dump -h db -U dp -d dp -Fc -f /backup/dp-$$(date +%F).dump; sleep 86400; done"]
+    volumes:
+      - backups:/backup
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:
+  agent-home:
+  backups:
