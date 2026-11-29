@@ -67,16 +67,27 @@ jobs:
           [[ "$POSTGRES_PASSWORD" =~ ^[A-Za-z0-9_-]{16,}$ ]] || { echo "::error::POSTGRES_PASSWORD: use 16+ letters/digits/_/- only"; exit 1; }
           docker info >/dev/null 2>&1 || { echo "::error::Docker is not usable by the runner user ($(id -un)). Install Docker and add the user to the docker group."; exit 1; }
           docker compose version
-          # Ports 80/443 must be free for Caddy, or already ours from a previous deploy.
+          # Caddy needs 443 (TLS-ALPN certificate challenge + HTTPS). Port 80 is optional: when another
+          # program on the host holds it, Caddy publishes 80 elsewhere and still gets its certificate on 443.
+          in_use() {  # port → prints who holds it (ours / docker:<name> / host), nothing if free
+            local owner; owner=$(docker ps --filter "publish=$1" --format '{{.Names}}' | head -1)
+            if [ -n "$owner" ]; then
+              case "$owner" in daily-papers-*) echo ours;; *) echo "docker:$owner";; esac
+            elif ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .; then echo host; fi
+          }
           for port in 80 443; do
-            owner=$(docker ps --filter "publish=$port" --format '{{.Names}}' | head -1)
-            if [ -n "$owner" ] && [ "${owner#daily-papers-}" = "$owner" ]; then
-              echo "::error::Port $port is used by container $owner"; exit 1
-            fi
-            if [ -z "$owner" ] && (ss -ltnH "( sport = :$port )" 2>/dev/null | grep -q .); then
-              echo "::error::Port $port is already in use on the host (not by Docker). Free it for Caddy."; exit 1
-            fi
+            who=$(in_use $port)
+            server=$(curl -skI --max-time 3 "http://127.0.0.1:$port" 2>/dev/null | tr -d '\r' | grep -i '^server:' || true)
+            echo "port $port: ${who:-free} ${server}"
           done
+          p443=$(in_use 443); p80=$(in_use 80)
+          case "$p443" in ""|ours) ;; *) echo "::error::Port 443 is used by $p443. Caddy needs it for HTTPS."; exit 1;; esac
+          http_port=80
+          case "$p80" in ""|ours) ;; *)
+            http_port=8080
+            echo "::warning::Port 80 is used by $p80; publishing Caddy's port 80 on 8080 instead (certificate via TLS-ALPN on 443)."
+          ;; esac
+          echo "HTTP_PORT=$http_port" >> "$GITHUB_ENV"
 
       - name: Write .env (from secrets; never committed, recreated every deploy)
         env:
@@ -91,7 +102,7 @@ jobs:
           umask 077
           : > .env
           # Single quotes: docker compose reads them literally (no $ interpolation, # is not a comment).
-          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS; do
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS HTTP_PORT; do
             case "${!v}" in *"'"*|*$'\n'*) echo "::error::$v must not contain a single quote or newline"; exit 1;; esac
             printf "%s='%s'\n" "$v" "${!v}" >> .env
           done
@@ -135,6 +146,7 @@ jobs:
       - name: Status
         if: always()
         run: |
+          [ -f .env ] || exit 0  # failed before anything was started
           docker compose ps
           docker image prune -f >/dev/null
 
