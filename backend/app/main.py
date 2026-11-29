@@ -37,14 +37,10 @@ def create_app(container: Container | None = None, start_scheduler: bool | None 
 
     app = FastAPI(title="Daily Papers API", version="2.0.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
     if conf.cors_list:
-        # Bearer tokens only (no cookies), so credentials stay off.
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=conf.cors_list,
-            allow_methods=["GET", "POST", "PUT"],
-            allow_headers=["Authorization", "Content-Type", "X-DP-Admin"],
-            max_age=3600,
-        )
+        # The public site only reads (simple GETs). Admin and worker calls never come from another
+        # origin: no methods/headers beyond GET are allowed, so a page on that origin cannot send
+        # an Authorization header to the admin API even if it had a token.
+        app.add_middleware(CORSMiddleware, allow_origins=conf.cors_list, allow_methods=["GET"], max_age=3600)
 
     @app.exception_handler(DomainError)
     async def domain_error(_: Request, exc: DomainError) -> JSONResponse:

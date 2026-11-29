@@ -63,10 +63,16 @@ services:
       retries: 10
 
   web:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        ADMIN_PATH: ${ADMIN_PATH:?set ADMIN_PATH in .env}
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-:80}
+      # Admin UI only at https://$DOMAIN/$ADMIN_PATH/admin; every other path redirects here.
+      ADMIN_PATH: ${ADMIN_PATH}
+      PUBLIC_SITE: ${PUBLIC_SITE:-https://gnust-company.github.io/daily_papers_digest/}
     ports:
       - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
       - "${HTTP_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"

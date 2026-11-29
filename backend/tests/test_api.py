@@ -72,11 +72,19 @@ def test_search_endpoint_and_cors_for_pages_origin(env):
         assert r.status_code == 200 and r.json()["total"] == 0
         assert r.headers["access-control-allow-origin"] == "https://gnust-company.github.io"
         assert "access-control-allow-credentials" not in r.headers
-        pre = http.options(
-            "/api/admin/workers",
-            headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"},
-        )
-        assert "access-control-allow-origin" not in pre.headers
+        for origin, method, hdr in [
+            ("https://evil.example", "GET", ""),
+            ("https://gnust-company.github.io", "POST", ""),  # the public site may only read
+            ("https://gnust-company.github.io", "GET", "authorization"),  # …and cannot send tokens
+        ]:
+            h = {"Origin": origin, "Access-Control-Request-Method": method}
+            if hdr:
+                h["Access-Control-Request-Headers"] = hdr
+            pre = http.options("/api/admin/me", headers=h)
+            # Browsers abort the real request unless the preflight answers 2xx.
+            assert pre.status_code == 400, (origin, method, hdr)
+            if origin != "https://gnust-company.github.io":
+                assert "access-control-allow-origin" not in pre.headers
 
 
 def test_admin_token_revoked_by_password_change(env):

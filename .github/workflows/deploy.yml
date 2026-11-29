@@ -2,13 +2,16 @@ name: Deploy
 
 # Server: self-hosted runner `runner-79` (116.118.44.79) runs docker compose
 #   (Postgres, API, Caddy TLS for the API host, worker, nightly backup).
-# Reader + admin UI: GitHub Pages, calling the API at https://$API_DOMAIN.
+# Reader UI: GitHub Pages, calling the API at https://$API_DOMAIN. Admin UI: only on the server,
+#   under a secret path.
 #
 # Repository secrets (Settings → Secrets and variables → Actions → Secrets):
 #   POSTGRES_PASSWORD   internal DB password (never leaves the server)
 #   SECRET_KEY          signs admin login tokens
 #   ADMIN_PASSWORD      admin password, used to create the account on the FIRST start only
 #   DP_WORKER_TOKEN     dpw_… token the compose worker uses; registered here by `dp-admin ensure-worker`
+#   ADMIN_PATH          secret path of the admin UI: https://$API_DOMAIN/$ADMIN_PATH/admin
+#                       (the GitHub Pages build has no admin section at all)
 #   CLAUDE_CODE_OAUTH_TOKEN   optional (`claude setup-token`), instead of logging in inside the container
 # Repository variables (→ Variables):
 #   API_DOMAIN          default 116-118-44-79.sslip.io (any hostname whose A record is the server IP)
@@ -55,15 +58,18 @@ jobs:
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
+          ADMIN_PATH: ${{ secrets.ADMIN_PATH }}
         run: |
           missing=""
-          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN; do
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN ADMIN_PATH; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
           case "$DP_WORKER_TOKEN" in dpw_*) ;; *) echo "::error::DP_WORKER_TOKEN must start with dpw_"; exit 1;; esac
           # It is embedded in DATABASE_URL, so keep it URL-safe.
           [[ "$POSTGRES_PASSWORD" =~ ^[A-Za-z0-9_-]{16,}$ ]] || { echo "::error::POSTGRES_PASSWORD: use 16+ letters/digits/_/- only"; exit 1; }
+          # One URL path segment, long enough not to be guessed.
+          [[ "$ADMIN_PATH" =~ ^[A-Za-z0-9_-]{16,}$ ]] || { echo "::error::ADMIN_PATH: use 16+ letters/digits/_/- (no slashes)"; exit 1; }
           docker info >/dev/null 2>&1 || { echo "::error::Docker is not usable by the runner user ($(id -un)). Install Docker and add the user to the docker group."; exit 1; }
           docker compose version
           # Ports 80/443 must be free for Caddy, or already ours from a previous deploy.
@@ -84,13 +90,15 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ADMIN_PATH: ${{ secrets.ADMIN_PATH }}
+          PUBLIC_SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
           DOMAIN: ${{ env.API_DOMAIN }}
           CORS_ORIGINS: ${{ env.PAGES_ORIGIN }}
         run: |
           umask 077
           : > .env
           # Single quotes: docker compose reads them literally (no $ interpolation, # is not a comment).
-          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS; do
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN ADMIN_PATH PUBLIC_SITE DOMAIN CORS_ORIGINS; do
             case "${!v}" in *"'"*|*$'\n'*) echo "::error::$v must not contain a single quote or newline"; exit 1;; esac
             printf "%s='%s'\n" "$v" "${!v}" >> .env
           done
@@ -152,10 +160,12 @@ jobs:
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
           VITE_API_BASE: https://${{ env.API_DOMAIN }}
+          VITE_ADMIN: "false"  # public site: no admin section in the bundle
         run: |
           npm ci
           npm run build
           rm -rf dist/mock
+          if grep -rqE 'api/admin|dp_admin_token' dist; then echo "::error::admin code leaked into the Pages build"; exit 1; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: frontend/dist

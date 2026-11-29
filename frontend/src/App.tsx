@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Today from './pages/Today';
 import PaperPage from './pages/Paper';
 import Explore from './pages/Explore';
 import Search from './pages/Search';
-import AdminLayout from './pages/admin/AdminLayout';
-import Overview from './pages/admin/Overview';
-import Jobs from './pages/admin/Jobs';
-import Workers from './pages/admin/Workers';
-import TagsAdmin from './pages/admin/Tags';
-import Settings from './pages/admin/Settings';
 import Backdrop from './components/Backdrop';
 import { MOCK } from './data';
+
+/**
+ * VITE_ADMIN=false (the public GitHub Pages build) drops the admin section entirely: no nav entry,
+ * no route, and since the condition is a build-time constant the admin chunk is not even emitted.
+ * The admin UI is served only by the server, under a secret path (see frontend/Caddyfile).
+ */
+const ADMIN = import.meta.env.VITE_ADMIN !== 'false';
+const AdminApp = ADMIN ? lazy(() => import('./pages/admin/AdminApp')) : null;
 
 type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -74,7 +76,9 @@ const NAV: [string, string, JSX.Element][] = [
   ['/', 'Hôm nay', <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>],
   ['/explore', 'Khám phá', <><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></>],
   ['/search', 'Tra cứu', <><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4-4" /></>],
-  ['/admin', 'Quản trị', <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>],
+  ...(ADMIN
+    ? ([['/admin', 'Quản trị', <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>]] as [string, string, JSX.Element][])
+    : []),
 ];
 
 function Topbar() {
@@ -141,13 +145,16 @@ export default function App() {
           <Route path="/paper/:id" element={<PaperPage />} />
           <Route path="/explore" element={<Explore />} />
           <Route path="/search" element={<Search />} />
-          <Route path="/admin" element={<AdminLayout />}>
-            <Route index element={<Overview />} />
-            <Route path="jobs" element={<Jobs />} />
-            <Route path="workers" element={<Workers />} />
-            <Route path="tags" element={<TagsAdmin />} />
-            <Route path="settings" element={<Settings />} />
-          </Route>
+          {AdminApp && (
+            <Route
+              path="/admin/*"
+              element={
+                <Suspense fallback={<div className="loading">Đang mở trang quản trị…</div>}>
+                  <AdminApp />
+                </Suspense>
+              }
+            />
+          )}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
