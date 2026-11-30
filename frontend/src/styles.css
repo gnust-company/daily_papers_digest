@@ -518,6 +518,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .result h3 a:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-2); text-decoration-thickness: 1px; }
 .result .meta { font-size: 14px; color: var(--ink-3); display: flex; gap: 14px; margin-bottom: 8px; flex-wrap: wrap; }
 .result p { font-family: var(--serif); font-size: 18px; line-height: 1.55; color: var(--ink-2); margin: 0 0 10px; }
+
+/* Whole card opens the paper: the title link stretches over the card; tags and the animation thumb sit above it. */
+.entry, .result { position: relative; }
+.entry h2 a::after, .result h3 a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; z-index: 1; }
+.entry .tags, .result .tags, .entry a.thumb { position: relative; z-index: 2; }
+.entry h2 a:focus-visible, .result h3 a:focus-visible { outline: none; }
+.entry:has(h2 a:focus-visible), .result:has(h3 a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.entry:hover h2 a { background-size: 100% 1px; }
+.result { transition: border-color .2s; }
+.result:hover { border-color: var(--line-2); }
+.result:hover h3 a { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-2); text-decoration-thickness: 1px; }
 mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2px; }
 .more-btn { display: block; margin: 28px auto 0; height: 38px; padding: 0 18px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); cursor: pointer; font-size: 13.5px; color: var(--ink-2); }
 .more-btn:hover { color: var(--ink); border-color: var(--ink-3); }
