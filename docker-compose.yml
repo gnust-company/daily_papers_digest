@@ -53,6 +53,8 @@ services:
       # The GitHub Pages site calls the API from this origin.
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       ADMIN_ENABLED: ${ADMIN_ENABLED:-true}
+      # Starts the Pages publish workflow when a digest day finishes (optional).
+      PAGES_DISPATCH_TOKEN: ${PAGES_DISPATCH_TOKEN:-}
       TZ: Asia/Ho_Chi_Minh
     depends_on:
       db:

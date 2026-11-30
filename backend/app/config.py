@@ -18,6 +18,12 @@ class Config(BaseSettings):
     # Same-origin use (Caddy serving the SPA, Vite proxy) needs nothing here.
     cors_origins: str = ""
 
+    # Rebuild of the static GitHub Pages site when a digest day finishes (workflow_dispatch).
+    pages_dispatch_token: str = ""  # fine-grained PAT: Actions read/write on the repo
+    pages_repo: str = "gnust-company/daily_papers_digest"
+    pages_workflow: str = "publish-pages.yml"
+    pages_ref: str = "main"
+
     @property
     def cors_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]

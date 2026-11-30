@@ -130,6 +130,15 @@ export default function Settings() {
         </div>
       </div>
 
+      <div className="card card-body settings-block">
+        <h3>Trang công khai (GitHub Pages)</h3>
+        <div className="field" style={{ maxWidth: 320 }}>
+          <label>Cửa sổ hiển thị (ngày)</label>
+          <input className="input" type="number" min={7} max={3650} value={s.public_window_days} onChange={num('public_window_days')} />
+          <span className="hint">Chỉ đưa lên trang các ngày digest trong khoảng này. Bài cũ hơn vẫn nằm trong DB và vẫn dùng làm cache.</span>
+        </div>
+      </div>
+
       {err && <p className="form-err">{err}</p>}
       <div className="btn-row" style={{ position: 'sticky', bottom: 16 }}>
         <button className="btn primary" onClick={save}>Lưu cài đặt</button>

@@ -111,6 +111,12 @@ class UserRepo(Protocol):
     def set_password(self, username: str, password_hash: str) -> None: ...
 
 
+class SitePublisher(Protocol):
+    """Asks for the public static site to be rebuilt (e.g. a GitHub Pages workflow). Fire-and-forget."""
+
+    def request(self, reason: str) -> None: ...
+
+
 class SearchIndex(Protocol):
     """Full-text index; refreshed in the same transaction as the change it reflects."""
 

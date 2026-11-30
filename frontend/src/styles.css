@@ -344,10 +344,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .skipped li .why { color: var(--ink-2); font-size: 14px; }
 
 /* ---------- Paper (reading view) ---------- */
-.paper { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; padding-top: 28px; }
-/* Sidebar sits on the right but comes first in the DOM; place it explicitly. */
-.paper > article { grid-column: 1; grid-row: 1; }
-.paper-side { grid-column: 2; grid-row: 1; }
+/* Contents | article (reading width) | links & info. The trio is centred; extra width goes to the
+   outer margins, never to empty space inside the article card. */
+.paper { display: grid; grid-template-columns: 210px minmax(0, 940px) 300px; justify-content: center; gap: 24px; padding-top: 28px; }
+.paper-toc { position: sticky; top: 84px; align-self: start; }
+.paper-toc .rail-card > :last-child { margin-bottom: 0; }
 .paper-side { position: sticky; top: 84px; align-self: start; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; padding-bottom: 4px; }
 .paper-side > .rail-card > :last-child { margin-bottom: 0; }
 .link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -380,6 +381,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .prose code { font-family: var(--mono); font-size: .8em; background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
 .section { padding-top: 34px; scroll-margin-top: 80px; }
 .section .prose { max-width: 920px; }
+.paper .section { display: block; }
+.paper .section > h3 { position: static; flex-direction: row; align-items: center; }
+.paper .section > h3::after { flex: 1; width: auto; }
 @media (min-width: 1280px) {
   .section { display: grid; grid-template-columns: 170px minmax(0, 1fr); column-gap: 36px; align-items: start; }
   .section > h3 { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; align-items: flex-start; gap: 8px; position: sticky; top: 84px; padding-top: 4px; }
@@ -631,11 +635,15 @@ h3.sub { margin: 8px 0 12px; }
 .topic .two-col { gap: 8px; }
 
 /* ---------- Responsive ---------- */
+/* Medium screens: no room for the contents rail; article + info. */
+@media (min-width: 1081px) and (max-width: 1279px) {
+  .paper { grid-template-columns: minmax(0, 1fr) 280px; }
+  .paper-toc { display: none; }
+}
 @media (max-width: 1080px) {
   .paper { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .paper-side { position: static; order: 2; max-height: none; overflow: visible; }
-  .paper > article, .paper-side { grid-column: 1; grid-row: auto; }
-  .paper-side > .rail-card:first-child { display: none; }
+  .paper-toc { display: none; }
+  .paper-side { position: static; max-height: none; overflow: visible; }
   .paper-head .links { display: flex; }
   .aside { position: static; }
   .figure { margin-left: 0; margin-right: 0; }

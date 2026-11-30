@@ -19,34 +19,35 @@ Domain và application không import SQLAlchemy, FastAPI hay httpx; muốn thay 
 ## Deploy (GitHub Actions + self-hosted runner)
 
 ```
-GitHub Pages  https://gnust-company.github.io/daily_papers_digest/   trang đọc (không có Admin)
-      │  GET /api/... (CORS chỉ cho phép đọc)
-      ▼
+GitHub Pages  https://gnust-company.github.io/daily_papers_digest/   trang đọc TĨNH (không gọi server)
+      ▲  publish-pages.yml: export JSON từ Postgres → build → deploy
 116.118.44.79 (runner-79)  docker compose -p daily-papers
-  web (Caddy, TLS cho API_DOMAIN)
-    /api/*    → api (FastAPI) → db (Postgres 16 + FTS)
-    /admin    → Admin (đăng nhập bằng mật khẩu)
-  worker (Kimi Code / Claude Code)   backup (pg_dump hằng đêm)
+  db (Postgres 16 + FTS) · api (FastAPI) · web (Caddy) · worker (Kimi Code / Claude Code) · backup
 ```
 
-- `.github/workflows/deploy.yml`: push lên `main` (đổi backend/worker/frontend/compose) hoặc chạy tay.
-  - Job `server` chạy trên `runner-79`, gồm các bước:
-    1. Ghi `.env` từ secrets.
-    2. `docker compose build`.
-    3. Bật `db` và `api` (container tự chạy migration Alembic).
-    4. `dp-admin ensure-worker server` (đăng ký `DP_WORKER_TOKEN`).
-    5. Bật `web`, `worker`, `backup`.
-    6. Kiểm tra HTTPS.
-  - Job `pages-*` build SPA với `VITE_BASE=/daily_papers_digest/` và `VITE_API_BASE=https://$API_DOMAIN`, rồi publish lên Pages.
-- `.github/workflows/migrate-legacy.yml`: chạy tay **một lần** sau lần deploy đầu.
-  - Kéo toàn bộ digest v1 từ MinIO (dùng các secret `MINIO_*` có sẵn), parse rồi nhập vào Postgres và dựng chỉ mục tìm kiếm.
-  - Chạy lại không sao: bài đã có thì bỏ qua.
-- **Secrets** cần có: `POSTGRES_PASSWORD`, `SECRET_KEY`, `ADMIN_PASSWORD`, `DP_WORKER_TOKEN`. `CLAUDE_CODE_OAUTH_TOKEN` là tuỳ chọn.
-- **Admin** ở `https://<API_DOMAIN>/admin` (ví dụ `https://116-118-44-79.sslip.io/admin`), đăng nhập bằng `ADMIN_PASSWORD`.
-  - Trang Pages không có tab hay code Admin (`VITE_ADMIN=false`); workflow kiểm tra điều này mỗi lần build.
-  - CORS chỉ cho phép trang Pages gọi `GET` không kèm header, nên trang Pages không gửi được token tới API Admin.
-- **Variable** `API_DOMAIN`: mặc định là `116-118-44-79.sslip.io`. sslip.io là DNS công cộng trỏ tên đó về đúng IP; có tên miền riêng thì đặt tên đó vào biến này.
-- Máy chủ cần: Docker và Compose v2 (user của runner thuộc nhóm `docker`), cổng **80 và 443 mở ra Internet** (Let's Encrypt và người đọc đều cần).
+Trang đọc là site tĩnh. Mạng của người đọc chỉ cần vào được `github.io`; các tên miền khác (sslip.io, smartsolar.io.vn…) có thể bị chặn ở nơi khác, nên trang không gọi API nào.
+
+- **`.github/workflows/deploy.yml`**: chạy khi push lên `main` hoặc chạy tay.
+  - Job `server` chạy trên `runner-79`: ghi `.env` từ secrets, build, bật stack, đăng ký worker.
+  - Sau đó gọi `publish-pages.yml`.
+  - Nếu nginx trên máy đang giữ cổng 80/443, Caddy chỉ nghe ở một cổng nội bộ (mặc định 18088).
+- **`.github/workflows/publish-pages.yml`**: trên runner, chạy `dp-admin export-static` (chỉ các ngày digest trong `public_window_days`, mặc định 365), so hash với bản đang chạy trên Pages, khác thì build bản tĩnh và deploy. Được kích hoạt:
+  - **Khi một ngày digest chạy xong**: API gửi `workflow_dispatch`. Cần secret `PAGES_DISPATCH_TOKEN`; các ngày xong gần nhau (chạy bù) được gộp thành một lần build.
+  - Bằng `docker exec daily-papers-api-1 dp-admin publish`, hoặc nút *Run workflow*.
+  - Lịch dự phòng 13:30 và 21:00 (giờ VN), phòng khi bị lỡ.
+- **`.github/workflows/migrate-legacy.yml`**: chạy tay một lần để nhập toàn bộ digest v1 từ MinIO. Chạy lại cũng an toàn: bài đã có thì bỏ qua.
+- **Cửa sổ:** đổi bằng `docker exec daily-papers-api-1 dp-admin set public_window_days 365`, hoặc trong Admin → Cài đặt.
+  - Bài cũ hơn vẫn nằm trong DB và vẫn được dùng làm cache.
+  - Link tới bài ngoài cửa sổ tự chuyển sang trang Hugging Face của bài.
+- **Secrets:**
+  - Bắt buộc: `POSTGRES_PASSWORD`, `SECRET_KEY`, `ADMIN_PASSWORD`, `DP_WORKER_TOKEN`.
+  - Tuỳ chọn: `PAGES_DISPATCH_TOKEN` (fine-grained PAT, chỉ repo này, quyền *Actions: Read and write*), `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Variables:** `ADMIN_ENABLED` (`false` = tắt Admin), `PUBLIC_HTTP` / `PUBLIC_HTTP_PORT` (mở cổng HTTP của Caddy ra ngoài).
+- **Admin**, khi `ADMIN_ENABLED=true`: vào bằng SSH tunnel
+  ```bash
+  ssh -L 18088:127.0.0.1:18088 <user>@116.118.44.79
+  ```
+  rồi mở http://localhost:18088/admin.
 
 Đăng nhập CLI cho worker, **một lần** qua SSH. Thông tin được lưu trong volume `daily-papers_agent-home`, nên deploy lại hay rebuild cũng không mất:
 

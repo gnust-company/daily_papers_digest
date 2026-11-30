@@ -21,7 +21,7 @@ from ..domain.models import (
     RunStatus,
     RunTrigger,
 )
-from ..domain.ports import Clock, PaperSource, UnitOfWork
+from ..domain.ports import Clock, PaperSource, SitePublisher, UnitOfWork
 
 log = logging.getLogger(__name__)
 
@@ -29,10 +29,11 @@ UowFactory = Callable[[], UnitOfWork]
 
 
 class DigestService:
-    def __init__(self, uow: UowFactory, source: PaperSource, clock: Clock):
+    def __init__(self, uow: UowFactory, source: PaperSource, clock: Clock, publisher: SitePublisher | None = None):
         self._uow = uow
         self._source = source
         self._clock = clock
+        self._publisher = publisher
         self._locks: dict[date, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -145,6 +146,8 @@ class DigestService:
             if run and run.status == RunStatus.RUNNING:
                 run.status, run.finished_at = RunStatus.DONE, self._clock.now()
                 uow.runs.save(run)
+                if self._publisher:  # debounced by the publisher; fires after this transaction commits
+                    self._publisher.request(f"digest {day.isoformat()} done")
 
     def _lock(self, day: date) -> threading.Lock:
         with self._guard:
