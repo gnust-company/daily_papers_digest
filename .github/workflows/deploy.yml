@@ -40,6 +40,13 @@ concurrency:
 
 env:
   API_DOMAIN: ${{ vars.API_DOMAIN || '116-118-44-79.sslip.io' }}
+  # What the Pages build calls. Default https://$API_DOMAIN; e.g. http://116.118.44.79:18088 to use plain HTTP.
+  API_BASE: ${{ vars.API_BASE || format('https://{0}', vars.API_DOMAIN || '116-118-44-79.sslip.io') }}
+  # true = also publish Caddy's HTTP port on all interfaces (http://<server-ip>:<port>).
+  PUBLIC_HTTP: ${{ vars.PUBLIC_HTTP || 'false' }}
+  PUBLIC_HTTP_PORT: ${{ vars.PUBLIC_HTTP_PORT || '18088' }}
+  # false = admin API and admin UI switched off.
+  ADMIN_ENABLED: ${{ vars.ADMIN_ENABLED || 'true' }}
   PAGES_ORIGIN: https://${{ github.repository_owner }}.github.io
 
 jobs:
@@ -88,14 +95,16 @@ jobs:
             # Keep the port of a previous deploy (nginx points at it); otherwise take the first free one.
             port_free() { [ -z "$(docker ps --filter "publish=$1" --format '{{.Names}}' | grep -v '^daily-papers-')" ] && ! (ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .); }
             prev=$(docker port daily-papers-web-1 80/tcp 2>/dev/null | head -1 | sed 's/.*://')
+            [ "$PUBLIC_HTTP" = true ] && prev=$PUBLIC_HTTP_PORT  # fixed: the Pages build points at it
             web_port=""
             for p in $prev 18088 18089 18090 18091 18092 28088; do
               if [ "$p" = "$prev" ] || { port_free "$p" && port_free $((p + 1000)); }; then web_port=$p; break; fi
             done
             [ -n "$web_port" ] || { echo "::error::No free local port for Caddy"; exit 1; }
             https_port=$((web_port + 1000))
-            { echo "PROXY_MODE=host"; echo "CADDY_DOMAIN=:80"; echo "HTTP_BIND=127.0.0.1"; echo "HTTP_PORT=$web_port"; echo "HTTPS_PORT=$https_port"; } >> "$GITHUB_ENV"
-            echo "Caddy will listen on 127.0.0.1:$web_port"
+            bind=127.0.0.1; [ "$PUBLIC_HTTP" = true ] && bind=0.0.0.0
+            { echo "PROXY_MODE=host"; echo "CADDY_DOMAIN=:80"; echo "HTTP_BIND=$bind"; echo "HTTP_PORT=$web_port"; echo "HTTPS_PORT=$https_port"; } >> "$GITHUB_ENV"
+            echo "Caddy will listen on $bind:$web_port"
           else
             case "$p443" in ""|ours) ;; *) echo "::error::Port 443 is used by $p443."; exit 1;; esac
             mode=caddy-tls
@@ -118,7 +127,7 @@ jobs:
           umask 077
           : > .env
           # Single quotes: docker compose reads them literally (no $ interpolation, # is not a comment).
-          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS HTTP_BIND HTTP_PORT HTTPS_PORT; do
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS HTTP_BIND HTTP_PORT HTTPS_PORT ADMIN_ENABLED; do
             case "${!v}" in *"'"*|*$'\n'*) echo "::error::$v must not contain a single quote or newline"; exit 1;; esac
             printf "%s='%s'\n" "$v" "${!v}" >> .env
           done
@@ -217,7 +226,7 @@ jobs:
         working-directory: frontend
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
-          VITE_API_BASE: https://${{ env.API_DOMAIN }}
+          VITE_API_BASE: ${{ env.API_BASE }}
           VITE_ADMIN: "false"  # public site: no admin section in the bundle
         run: |
           npm ci
@@ -243,9 +252,9 @@ jobs:
       - name: API reachable from the Internet
         run: |
           for i in $(seq 1 10); do
-            curl -fsS --max-time 15 "https://$API_DOMAIN/api/health" && exit 0
+            curl -fsS --max-time 15 "$API_BASE/api/health" && exit 0
             sleep 10
           done
-          echo "::warning::https://$API_DOMAIN is not reachable from GitHub's network; the site will load but show no data."
+          echo "::warning::$API_BASE is not reachable from GitHub's network; the site will load but show no data."
       - id: deployment
         uses: actions/deploy-pages@v4

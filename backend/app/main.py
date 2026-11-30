@@ -49,8 +49,10 @@ def create_app(container: Container | None = None, start_scheduler: bool | None 
             body["problems"] = exc.problems
         return JSONResponse(body, status_code=exc.status)
 
-    for router in (public, worker, job, admin_api):
+    for router in (public, worker, job):
         app.include_router(router)
+    if conf.admin_enabled:
+        app.include_router(admin_api)
     return app
 
 

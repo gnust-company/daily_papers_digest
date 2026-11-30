@@ -52,6 +52,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # The GitHub Pages site calls the API from this origin.
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ADMIN_ENABLED: ${ADMIN_ENABLED:-true}
       TZ: Asia/Ho_Chi_Minh
     depends_on:
       db:
@@ -63,7 +64,10 @@ services:
       retries: 10
 
   web:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_ADMIN: ${ADMIN_ENABLED:-true}
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-:80}  # admin UI at https://$DOMAIN/admin

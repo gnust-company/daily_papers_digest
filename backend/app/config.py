@@ -12,6 +12,8 @@ class Config(BaseSettings):
     secret_key: str = "change-me"  # signs admin tokens
     admin_password: str | None = None  # creates the admin account on first start
     run_scheduler: bool = True
+    # false = no admin API at all (routes not mounted). Use `dp-admin` inside the container meanwhile.
+    admin_enabled: bool = True
     # Browser origins allowed to call the API (the GitHub Pages site), comma separated.
     # Same-origin use (Caddy serving the SPA, Vite proxy) needs nothing here.
     cors_origins: str = ""

@@ -94,3 +94,14 @@ def test_admin_token_revoked_by_password_change(env):
     c.auth.set_password("a brand new password")
     assert c.auth.verify(token) is None
     assert c.auth.login("admin", "correct horse") is None
+
+
+def test_admin_api_can_be_switched_off(env):
+    c, _, _ = env
+    c.config.admin_enabled = False
+    app = create_app(c, start_scheduler=False)
+    with TestClient(app) as http:
+        assert http.post("/api/admin/login", json={"password": "correct horse"}).status_code == 404
+        assert http.get("/api/admin/me").status_code == 404
+        assert http.get("/api/health").status_code == 200
+        assert http.get("/api/search").status_code == 200
