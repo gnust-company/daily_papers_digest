@@ -32,7 +32,6 @@ export interface Paper {
   analogy: string;
   main_results: string;
   conclusion: string;
-  animation_caption?: string;
   has_animation?: boolean;
   legacy?: boolean;
 }
@@ -166,10 +165,10 @@ export async function searchPapers(sp: SearchParams): Promise<SearchResult> {
 }
 
 /** Where a paper's animation lives (API: served as text, rendered via iframe srcdoc). */
-export function animationOf(p: { id: string; has_animation?: boolean; animation_caption?: string }): { src: string; caption: string } | null {
+export function animationOf(p: { id: string; has_animation?: boolean }): { src: string } | null {
   if (MOCK) return MOCK_ANIMATIONS[p.id] ?? null;
-  if (STATIC) return p.has_animation ? { src: file(`/animations/${p.id}.txt`), caption: p.animation_caption ?? '' } : null;
-  return p.has_animation ? { src: apiUrl(`/api/papers/${encodeURIComponent(p.id)}/animation`), caption: p.animation_caption ?? '' } : null;
+  if (STATIC) return p.has_animation ? { src: file(`/animations/${p.id}.txt`) } : null;
+  return p.has_animation ? { src: apiUrl(`/api/papers/${encodeURIComponent(p.id)}/animation`) } : null;
 }
 
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): T | null {

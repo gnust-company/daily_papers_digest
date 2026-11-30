@@ -65,9 +65,9 @@ Chi tiết về runner, đăng nhập CLI trong container và cấu hình: xem [
 | `id` | arXiv ID (khoá chính) |
 | `title`, `title_norm`, `authors[]`, `published_at`, `digest_date`, `upvotes`, `links{}` | metadata |
 | `main_problem` | markdown |
-| `main_idea` | markdown |
-| `idea_animation` | HTML tự chứa, bắt buộc |
-| `animation_caption` | markdown, bắt buộc: phần diễn giải ngay dưới animation |
+| `idea_animation` | HTML tự chứa, bắt buộc: trình bày ý tưởng chính theo từng bước, đặt đầu mục "Ý tưởng chính" |
+| `main_idea` | markdown: lời diễn giải animation, đi theo đúng thứ tự các bước trong hình, đặt ngay dưới animation |
+| `animation_caption` | không dùng nữa (giữ cột cho tương thích) |
 | `analogy` | ví dụ đời thường (tuỳ chọn) |
 | `main_results`, `conclusion` | markdown |
 | `tags[]` | qua bảng `paper_tags`, có trạng thái `approved` hoặc `pending` |

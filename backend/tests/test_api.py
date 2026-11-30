@@ -43,7 +43,6 @@ def test_end_to_end_over_http(env):
             "main_problem": "P" * 130,
             "main_idea": "I" * 170,
             "animation_html": GOOD_HTML,
-            "animation_caption": "C" * 70,
             "main_results": "R" * 90,
             "conclusion": "K" * 70,
             "tags": ["Agents", "Benchmark"],

@@ -124,7 +124,7 @@ export default function PaperPage() {
 
         <section id="idea" className="section">
           <h3><span className="num">02</span>Ý tưởng chính</h3>
-          <Prose src={paper.main_idea} />
+          {/* The animation carries the idea; main_idea below is its narration (legacy papers: text only). */}
           {anim ? (
             <figure className="figure">
               <div className="figure-frame">
@@ -134,17 +134,12 @@ export default function PaperPage() {
                   <button onClick={() => setReplay((n) => n + 1)}>↻ Chạy lại</button>
                 </div>
               </div>
-              <figcaption className="figcaption">
-                <span className="lab">Diễn giải</span>
-                <span dangerouslySetInnerHTML={{ __html: md(anim.caption).replace(/^<p>|<\/p>\s*$/g, '') }} />
+              <figcaption className="narration">
+                <Prose src={paper.main_idea} />
               </figcaption>
             </figure>
           ) : (
-            <div className="figure-empty">
-              Bài từ hệ thống cũ nên chưa có animation.
-              <br />
-              <span style={{ fontSize: 13 }}>Ở v2, mọi bài đều bắt buộc có animation và phần diễn giải ngay bên dưới.</span>
-            </div>
+            <Prose src={paper.main_idea} />
           )}
           {paper.analogy && (
             <blockquote className="analogy">

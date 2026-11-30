@@ -40,9 +40,8 @@ Tạo `result.json`:
 ```json
 {{
   "main_problem": "markdown: bài giải quyết vấn đề gì, vì sao các cách cũ chưa ổn",
-  "main_idea": "markdown: ý tưởng cốt lõi, cơ chế hoạt động",
+  "main_idea": "markdown: lời diễn giải animation (xem mục 3), qua đó nói rõ ý tưởng cốt lõi",
   "analogy": "một ví dụ đời thường 1–3 câu (tuỳ chọn)",
-  "animation_caption": "markdown: diễn giải animation, người đọc nhìn thấy gì và nó nói lên điều gì",
   "main_results": "markdown: kết quả chính kèm con số cụ thể so với baseline",
   "conclusion": "markdown: kết luận, hạn chế, hướng tiếp theo",
   "tags": ["Tag có sẵn 1", "Tag có sẵn 2", "..."]
@@ -52,15 +51,30 @@ Tạo `result.json`:
 - Ngắn gọn, dùng gạch đầu dòng và **in đậm** ý quan trọng. Không bịa số liệu.
 - Không viết phần "Brainstorming" hay ý tưởng bài báo/bằng sáng chế.
 
-## 3. Animation (bắt buộc)
+## 3. Ý tưởng chính = animation + lời diễn giải (bắt buộc)
 
-Tạo `animation.html`: một file HTML **tự chứa** minh hoạ trực quan *ý tưởng chính* (không phải vẽ lại biểu đồ kết quả).
+Phần "Ý tưởng chính" trên trang đọc là **một animation đặt trên cùng, ngay dưới là `main_idea`**.
+Animation là nơi trình bày ý tưởng; `main_idea` là lời dẫn người đọc xem animation đó. Không có đoạn chữ
+nào khác đứng trước animation, nên đừng viết `main_idea` như một bản tóm tắt độc lập rồi vẽ thêm hình minh hoạ.
+
+Làm theo thứ tự:
+
+1. Xác định **cơ chế cốt lõi** của bài (cái mới nhất, không phải pipeline đầy đủ hay biểu đồ kết quả) và chia nó
+   thành 2–5 bước/pha mà một chuyển động có thể thể hiện được. Nếu so sánh với cách cũ giúp thấy rõ cái mới,
+   cho hai bên chạy cạnh nhau.
+2. Tạo `animation.html` chạy lần lượt các bước đó, mỗi bước có nhãn ngắn ngay trong hình (vd. "① Chia patch").
+3. Viết `main_idea` **đi theo đúng thứ tự animation**: mỗi bước một gạch đầu dòng hoặc đoạn ngắn, mở đầu bằng
+   cùng nhãn/màu/tên thành phần có trong hình ("① **Chia patch**: các ô xanh…"), nói người đọc đang thấy gì
+   và vì sao nó quan trọng. Kết thúc bằng 1–2 câu chốt: điều cốt lõi rút ra là gì.
+   Số liệu, chi tiết kỹ thuật cần thiết (công thức, kích thước…) đặt vào đúng bước tương ứng.
+
+Yêu cầu kỹ thuật của `animation.html` (file HTML **tự chứa**):
 
 - Dưới {settings.animation_max_kb} KB. Chỉ HTML/CSS/JS thuần, vẽ bằng `<canvas>` hoặc `<svg>`.
 - **Không** tải bất cứ thứ gì từ bên ngoài (CDN, font, ảnh). Trang được nhúng trong iframe sandbox không có mạng.
 - Co giãn theo khung (dùng `ResizeObserver`), chạy lặp lại, nhìn rõ ở cả hai theme:
   khung sẽ đặt class `light` hoặc `dark` trên thẻ `<html>`; định nghĩa màu cho `:root.light` và `:root.dark`.
-- Có chú thích ngắn ngay trong hình (nhãn, trục) để người xem hiểu không cần đọc chữ bên ngoài.
+- Nhãn trong hình ngắn gọn (tên bước, thành phần, trục); phần giải thích dài để cho `main_idea`.
 - Vòng lặp phải bền: timestamp của `requestAnimationFrame` có thể nhỏ hơn `performance.now()` lúc khởi tạo,
   nên kẹp thời gian `Math.max(0, now - start)`, và gọi `requestAnimationFrame` trước khi vẽ để một lỗi không làm dừng hình.
 - Vẽ ngay khung đầu tiên khi tải trang (thumbnail được chụp sau khoảng 2 giây).

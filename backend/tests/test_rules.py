@@ -49,3 +49,21 @@ def test_pick_runner_rotates_on_retry():
     assert rules.pick_runner(["kimi", "claude"], {"kimi", "claude"}, 2) == "claude"
     assert rules.pick_runner(["kimi", "claude"], {"claude"}, 1) == "claude"
     assert rules.pick_runner(["kimi"], set(), 1) is None
+
+
+def test_main_idea_is_the_animation_narration():
+    """No separate caption: main_idea is written as the walkthrough under the animation."""
+    from app.application.instructions import render
+    from app.domain.models import AppSettings
+    from app.domain.submission import Submission, check
+
+    html = "<html><body><canvas></canvas></body></html>"
+    sub = Submission("P" * 130, "I" * 170, html, "R" * 90, "K" * 70, ["A", "B"])
+    assert check(sub, animation_max_kb=200) == []
+
+    class P:  # only `id` is used by the template
+        id = "2611.00001"
+
+    text = render(AppSettings(), P())
+    assert "animation_caption" not in text
+    assert "đi theo đúng thứ tự animation" in text

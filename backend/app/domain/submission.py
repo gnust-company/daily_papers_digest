@@ -14,11 +14,12 @@ class Submission:
     main_problem: str
     main_idea: str
     animation_html: str
-    animation_caption: str
     main_results: str
     conclusion: str
     tags: list[str]
     analogy: str = ""
+    # Deprecated: `main_idea` is now the narration under the animation. Accepted but not required.
+    animation_caption: str = ""
     thumbnail_png: bytes | None = None
     notes: dict = field(default_factory=dict)
 
@@ -26,7 +27,6 @@ class Submission:
 MIN_CHARS = {
     "main_problem": 120,
     "main_idea": 160,
-    "animation_caption": 60,
     "main_results": 80,
     "conclusion": 60,
 }
