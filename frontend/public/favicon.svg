@@ -1,11 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#c25a33"/>
-      <stop offset="1" stop-color="#b8861a"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="#1b1a17"/>
-  <rect x="17" y="17" width="30" height="30" rx="5" fill="url(#g)" transform="rotate(45 32 32)"/>
-  <path d="M24 32h16M24 26.5h16M24 37.5h10" stroke="#faf9f6" stroke-width="2.6" stroke-linecap="round" opacity=".92"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.5 3 55 55">
+  <!-- Daily Papers: a tear-off calendar page (daily) whose page is a research paper (papers). -->
+  <path d="M12 14a5 5 0 0 1 5-5h30a5 5 0 0 1 5 5v31L41 57H17a5 5 0 0 1-5-5z" fill="#faf6ec"/>
+  <path d="M12 14a5 5 0 0 1 5-5h30a5 5 0 0 1 5 5v8H12z" fill="#b4532f"/>
+  <rect x="21" y="4" width="4.5" height="10" rx="2.25" fill="#3a2a22"/>
+  <rect x="38.5" y="4" width="4.5" height="10" rx="2.25" fill="#3a2a22"/>
+  <path d="M19 30h26M19 37h26M19 44h15" stroke="#3a2a22" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M52 45H44a3 3 0 0 0-3 3v9z" fill="#d9c9a6"/>
 </svg>

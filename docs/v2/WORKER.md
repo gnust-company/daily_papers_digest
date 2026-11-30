@@ -13,11 +13,11 @@ Cập nhật 2026-11-29: đã triển khai (`worker/`). Giai đoạn này **ch�
 
 | | A. Trong `docker-compose.yml` của server (mặc định) | B. Chạy trực tiếp trên máy bạn |
 | --- | --- | --- |
-| Lệnh | `docker compose up -d` (có sẵn service `worker`) | `uvx dp-worker start --server https://<domain>` |
+| Lệnh | `docker compose up -d` (có sẵn service `worker`) | `uvx dp-worker start --server http://<server-ip>:18088` |
 | Đăng nhập CLI | Đăng nhập **một lần** bên trong container (xem mục 3) | **Dùng luôn login có sẵn** trong terminal của bạn |
 | Khi nào dùng | Server chạy 24/7, không phụ thuộc máy cá nhân | Muốn dùng gói subscription trên laptop/desktop, hoặc server yếu |
 
-Cả hai chỉ cần kết nối **chiều ra** tới server (poll HTTPS), không mở port nào. Có thể chạy cùng lúc: server tự chia job theo ai claim trước.
+Cả hai chỉ cần kết nối **chiều ra** tới server (poll HTTP), không mở port nào. Có thể chạy cùng lúc: server tự chia job theo ai claim trước.
 
 ## 3. Đăng nhập — "ở máy tôi chỉ cần vào terminal login"
 

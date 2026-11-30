@@ -1,11 +1,11 @@
 # Daily Papers v2: everything in one compose file.
 # Production: .github/workflows/deploy.yml writes .env from repository secrets and runs this
 # on the self-hosted runner; see docs/v2/RUNBOOK.md. By hand:
-#   cp .env.copy .env        # fill POSTGRES_PASSWORD, SECRET_KEY, ADMIN_PASSWORD, DOMAIN, DP_WORKER_TOKEN
+#   cp .env.copy .env        # fill POSTGRES_PASSWORD, SECRET_KEY, ADMIN_PASSWORD, DP_WORKER_TOKEN
 #   docker compose up -d --build
 #   docker compose exec -e DP_WORKER_TOKEN api dp-admin ensure-worker server   # registers the token from your shell env
 #   docker compose exec -it worker kimi login                # once; stored in the agent-home volume
-# Only `web` publishes ports (Caddy: TLS + /api). The v1 stack lives in docker-compose.v1.yml (deprecated).
+# Only `web` publishes a port (Caddy, plain HTTP: SPA + /api). The v1 stack lives in docker-compose.v1.yml (deprecated).
 
 name: daily-papers
 
@@ -71,14 +71,8 @@ services:
       args:
         VITE_ADMIN: ${ADMIN_ENABLED:-true}
     restart: unless-stopped
-    environment:
-      DOMAIN: ${DOMAIN:-:80}  # admin UI at https://$DOMAIN/admin
     ports:
-      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
-      - "${HTTP_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"
-    volumes:
-      - caddy-data:/data
-      - caddy-config:/config
+      - "${HTTP_PORT:-18088}:80"  # http://<server-ip>:<port>, admin UI at /admin
     depends_on:
       api:
         condition: service_healthy
@@ -120,7 +114,5 @@ services:
 
 volumes:
   pgdata:
-  caddy-data:
-  caddy-config:
   agent-home:
   backups:

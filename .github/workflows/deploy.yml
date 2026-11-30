@@ -1,9 +1,9 @@
 name: Deploy
 
 # Server: self-hosted runner `runner-79` (116.118.44.79) runs docker compose
-#   (Postgres, API, Caddy TLS for the API host, worker, nightly backup).
+#   (Postgres, API, Caddy on plain HTTP at http://<server-ip>:$HTTP_PORT, worker, nightly backup).
 # Reader UI: static GitHub Pages site (publish-pages.yml, called at the end); it never calls the server.
-# Admin UI: served by Caddy on the server at /admin (password login) when ADMIN_ENABLED is true.
+# Admin UI: http://<server-ip>:$HTTP_PORT/admin (password login) when ADMIN_ENABLED is true.
 #
 # Repository secrets (Settings → Secrets and variables → Actions → Secrets):
 #   POSTGRES_PASSWORD   internal DB password (never leaves the server)
@@ -14,7 +14,8 @@ name: Deploy
 #   PAGES_DISPATCH_TOKEN      optional fine-grained PAT (this repo, Actions: read and write); lets the API
 #                             start publish-pages.yml as soon as a digest day finishes
 # Repository variables (→ Variables):
-#   API_DOMAIN          default 116-118-44-79.sslip.io (any hostname whose A record is the server IP)
+#   HTTP_PORT           port Caddy publishes on the server (default 18088)
+#   ADMIN_ENABLED       false = admin API and admin UI switched off (default true)
 
 on:
   push:
@@ -42,11 +43,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  API_DOMAIN: ${{ vars.API_DOMAIN || '116-118-44-79.sslip.io' }}
-  # true = also publish Caddy's HTTP port on all interfaces (http://<server-ip>:<port>).
-  PUBLIC_HTTP: ${{ vars.PUBLIC_HTTP || 'false' }}
-  PUBLIC_HTTP_PORT: ${{ vars.PUBLIC_HTTP_PORT || '18088' }}
-  # false = admin API and admin UI switched off.
+  HTTP_PORT: ${{ vars.HTTP_PORT || '18088' }}
   ADMIN_ENABLED: ${{ vars.ADMIN_ENABLED || 'true' }}
   PAGES_ORIGIN: https://${{ github.repository_owner }}.github.io
 
@@ -75,45 +72,16 @@ jobs:
           [[ "$POSTGRES_PASSWORD" =~ ^[A-Za-z0-9_-]{16,}$ ]] || { echo "::error::POSTGRES_PASSWORD: use 16+ letters/digits/_/- only"; exit 1; }
           docker info >/dev/null 2>&1 || { echo "::error::Docker is not usable by the runner user ($(id -un)). Install Docker and add the user to the docker group."; exit 1; }
           docker compose version
-          # Caddy needs 443 (TLS-ALPN certificate challenge + HTTPS). Port 80 is optional: when another
-          # program on the host holds it, Caddy publishes 80 elsewhere and still gets its certificate on 443.
-          in_use() {  # port → prints who holds it (ours / docker:<name> / host), nothing if free
-            local owner; owner=$(docker ps --filter "publish=$1" --format '{{.Names}}' | head -1)
-            if [ -n "$owner" ]; then
-              case "$owner" in daily-papers-*) echo ours;; *) echo "docker:$owner";; esac
-            elif ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .; then echo host; fi
-          }
-          for port in 80 443; do
-            who=$(in_use $port)
-            server=$(curl -skI --max-time 3 "http://127.0.0.1:$port" 2>/dev/null | tr -d '\r' | grep -i '^server:' || true)
-            echo "port $port: ${who:-free} ${server}"
-          done
-          p443=$(in_use 443); p80=$(in_use 80)
-          if [ "$p443" = host ]; then
-            # A web server on the host (e.g. nginx) owns 443: it terminates TLS for $API_DOMAIN and
-            # proxies to Caddy, which then listens on plain HTTP on a local port only.
-            mode=host-proxy
-            # Keep the port of a previous deploy (nginx points at it); otherwise take the first free one.
-            port_free() { [ -z "$(docker ps --filter "publish=$1" --format '{{.Names}}' | grep -v '^daily-papers-')" ] && ! (ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .); }
-            prev=$(docker port daily-papers-web-1 80/tcp 2>/dev/null | head -1 | sed 's/.*://')
-            [ "$PUBLIC_HTTP" = true ] && prev=$PUBLIC_HTTP_PORT  # fixed: the Pages build points at it
-            web_port=""
-            for p in $prev 18088 18089 18090 18091 18092 28088; do
-              if [ "$p" = "$prev" ] || { port_free "$p" && port_free $((p + 1000)); }; then web_port=$p; break; fi
-            done
-            [ -n "$web_port" ] || { echo "::error::No free local port for Caddy"; exit 1; }
-            https_port=$((web_port + 1000))
-            bind=127.0.0.1; [ "$PUBLIC_HTTP" = true ] && bind=0.0.0.0
-            { echo "PROXY_MODE=host"; echo "CADDY_DOMAIN=:80"; echo "HTTP_BIND=$bind"; echo "HTTP_PORT=$web_port"; echo "HTTPS_PORT=$https_port"; } >> "$GITHUB_ENV"
-            echo "Caddy will listen on $bind:$web_port"
-          else
-            case "$p443" in ""|ours) ;; *) echo "::error::Port 443 is used by $p443."; exit 1;; esac
-            mode=caddy-tls
-            http_port=80
-            case "$p80" in ""|ours) ;; *) http_port=8080; echo "::warning::Port 80 is used by $p80; Caddy gets its certificate via TLS-ALPN on 443.";; esac
-            { echo "PROXY_MODE=caddy"; echo "CADDY_DOMAIN=$API_DOMAIN"; echo "HTTP_BIND=0.0.0.0"; echo "HTTP_PORT=$http_port"; echo "HTTPS_PORT=443"; } >> "$GITHUB_ENV"
-          fi
-          echo "TLS mode: $mode"
+          [[ "$HTTP_PORT" =~ ^[0-9]+$ ]] || { echo "::error::HTTP_PORT must be a number"; exit 1; }
+          owner=$(docker ps --filter "publish=$HTTP_PORT" --format '{{.Names}}' | head -1)
+          case "$owner" in
+            daily-papers-*) ;;  # ours, from the previous deploy
+            "") if ss -ltnH "( sport = :$HTTP_PORT )" 2>/dev/null | grep -q .; then
+                  echo "::error::Port $HTTP_PORT is used by another program on the host. Set the HTTP_PORT variable to a free port."; exit 1
+                fi ;;
+            *) echo "::error::Port $HTTP_PORT is used by container $owner. Set the HTTP_PORT variable to a free port."; exit 1 ;;
+          esac
+          echo "Caddy will listen on 0.0.0.0:$HTTP_PORT"
 
       - name: Write .env (from secrets; never committed, recreated every deploy)
         env:
@@ -123,13 +91,12 @@ jobs:
           DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           PAGES_DISPATCH_TOKEN: ${{ secrets.PAGES_DISPATCH_TOKEN }}
-          DOMAIN: ${{ env.CADDY_DOMAIN }}
           CORS_ORIGINS: ${{ env.PAGES_ORIGIN }}
         run: |
           umask 077
           : > .env
           # Single quotes: docker compose reads them literally (no $ interpolation, # is not a comment).
-          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN PAGES_DISPATCH_TOKEN DOMAIN CORS_ORIGINS HTTP_BIND HTTP_PORT HTTPS_PORT ADMIN_ENABLED; do
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN PAGES_DISPATCH_TOKEN CORS_ORIGINS HTTP_PORT ADMIN_ENABLED; do
             case "${!v}" in *"'"*|*$'\n'*) echo "::error::$v must not contain a single quote or newline"; exit 1;; esac
             printf "%s='%s'\n" "$v" "${!v}" >> .env
           done
@@ -158,54 +125,11 @@ jobs:
 
       - name: Check the API
         run: |
-          if [ "$PROXY_MODE" = host ]; then
-            for i in $(seq 1 30); do
-              curl -fsS --max-time 5 http://127.0.0.1:$HTTP_PORT/api/health >/dev/null && break; sleep 3
-            done
-            curl -fsS --max-time 5 http://127.0.0.1:$HTTP_PORT/api/health >/dev/null || { docker compose logs --tail 60 web; echo "::error::Caddy is not answering on 127.0.0.1:$HTTP_PORT"; exit 1; }
-            echo "Caddy OK on http://127.0.0.1:$HTTP_PORT"
-            if curl -fsS --max-time 10 --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN/api/health" >/dev/null; then
-              echo "https://$API_DOMAIN/api/health OK through the host web server"
-            else
-              cat >> "$GITHUB_STEP_SUMMARY" <<MD
-          ### One-time setup: route https://$API_DOMAIN through the host's nginx
-          nginx on this server owns ports 80/443. Add this site, then get a certificate:
-          \`\`\`nginx
-          # /etc/nginx/sites-available/daily-papers
-          server {
-              listen 80;
-              server_name $API_DOMAIN;
-              client_max_body_size 5m;
-              location / {
-                  proxy_pass http://127.0.0.1:$HTTP_PORT;
-                  proxy_set_header Host \$host;
-                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-                  proxy_set_header X-Forwarded-Proto \$scheme;
-                  proxy_read_timeout 120s;
-              }
-          }
-          \`\`\`
-          \`\`\`bash
-          sudo ln -s /etc/nginx/sites-available/daily-papers /etc/nginx/sites-enabled/
-          sudo nginx -t && sudo systemctl reload nginx
-          sudo certbot --nginx -d $API_DOMAIN --redirect
-          \`\`\`
-          MD
-              echo "::warning::https://$API_DOMAIN is not routed yet. nginx owns 80/443 on this host: add the site from the run summary and run certbot (one time)."
-            fi
-          else
-            # --resolve: test Caddy on this host without hairpin NAT; a valid certificate also proves
-            # Let's Encrypt reached the server from the Internet.
-            for i in $(seq 1 40); do
-              if curl -fsS --max-time 10 --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN/api/health" >/dev/null; then
-                echo "https://$API_DOMAIN/api/health OK (valid certificate)"; exit 0
-              fi
-              sleep 6
-            done
-            docker compose logs --tail 60 web
-            echo "::error::No valid HTTPS for $API_DOMAIN. Port 443 must be reachable from the Internet."
-            exit 1
-          fi
+          for i in $(seq 1 30); do
+            curl -fsS --max-time 5 "http://127.0.0.1:$HTTP_PORT/api/health" >/dev/null && break; sleep 3
+          done
+          curl -fsS --max-time 5 "http://127.0.0.1:$HTTP_PORT/api/health" >/dev/null || { docker compose logs --tail 60 web; echo "::error::Caddy is not answering on port $HTTP_PORT"; exit 1; }
+          echo "OK: http://<server-ip>:$HTTP_PORT (admin at /admin when ADMIN_ENABLED=true)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Status
         if: always()

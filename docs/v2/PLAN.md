@@ -21,7 +21,7 @@ Mockup UI: `frontend/`. Chạy `npm --prefix frontend run mock` một lần (sin
 | --- | --- | --- |
 | `db` | Postgres 16 + `pg_trgm`; là hàng đợi job luôn (`FOR UPDATE SKIP LOCKED`) | Không |
 | `api` | FastAPI, Alembic migration, APScheduler (lịch hằng ngày), REST cho FE, worker và CLI `dp` | Không (qua `web`) |
-| `web` | Caddy: tự cấp TLS, phục vụ FE build, chuyển tiếp `/api` | 80/443 |
+| `web` | Caddy (HTTP thường): phục vụ FE build và Admin, chuyển tiếp `/api` | `HTTP_PORT` (18088) |
 | `worker` | Daemon Python + coding CLI (Kimi CLI, Claude Code…) + Chromium (Playwright) | Không |
 
 Không dùng Redis và MinIO. Animation là HTML nhỏ (≤ 300 KB) nên lưu trong DB, thumbnail lưu ở volume `media`.

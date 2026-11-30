@@ -1,4 +1,4 @@
-# Build the SPA, then serve it with Caddy (TLS + /api reverse proxy).
+# Build the SPA, then serve it with Caddy (plain HTTP + /api reverse proxy).
 FROM node:22-alpine AS build
 # "false" leaves the admin section out of this build too (ADMIN_ENABLED=false).
 ARG VITE_ADMIN=true

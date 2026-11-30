@@ -22,15 +22,15 @@ Domain và application không import SQLAlchemy, FastAPI hay httpx; muốn thay 
 GitHub Pages  https://gnust-company.github.io/daily_papers_digest/   trang đọc TĨNH (không gọi server)
       ▲  publish-pages.yml: export JSON từ Postgres → build → deploy
 116.118.44.79 (runner-79)  docker compose -p daily-papers
-  db (Postgres 16 + FTS) · api (FastAPI) · web (Caddy) · worker (Kimi Code / Claude Code) · backup
+  db (Postgres 16 + FTS) · api (FastAPI) · web (Caddy, http://116.118.44.79:18088) · worker (Kimi Code / Claude Code) · backup
 ```
 
-Trang đọc là site tĩnh. Mạng của người đọc chỉ cần vào được `github.io`; các tên miền khác (sslip.io, smartsolar.io.vn…) có thể bị chặn ở nơi khác, nên trang không gọi API nào.
+Trang đọc là site tĩnh. Mạng của người đọc chỉ cần vào được `github.io`, nên trang không gọi API nào. Server không dùng tên miền: Caddy nghe HTTP thường ở `ip:port`.
 
 - **`.github/workflows/deploy.yml`**: chạy khi push lên `main` hoặc chạy tay.
   - Job `server` chạy trên `runner-79`: ghi `.env` từ secrets, build, bật stack, đăng ký worker.
   - Sau đó gọi `publish-pages.yml`.
-  - Nếu nginx trên máy đang giữ cổng 80/443, Caddy chỉ nghe ở một cổng nội bộ (mặc định 18088).
+  - Caddy publish cổng `HTTP_PORT` (mặc định 18088) trên mọi interface; nếu cổng đã bị chương trình khác giữ thì deploy dừng và báo lỗi.
 - **`.github/workflows/publish-pages.yml`**: trên runner, chạy `dp-admin export-static` (chỉ các ngày digest trong `public_window_days`, mặc định 365), so hash với bản đang chạy trên Pages, khác thì build bản tĩnh và deploy. Được kích hoạt:
   - **Khi một ngày digest chạy xong**: API gửi `workflow_dispatch`. Cần secret `PAGES_DISPATCH_TOKEN`; các ngày xong gần nhau (chạy bù) được gộp thành một lần build.
   - Bằng `docker exec daily-papers-api-1 dp-admin publish`, hoặc nút *Run workflow*.
@@ -42,14 +42,12 @@ Trang đọc là site tĩnh. Mạng của người đọc chỉ cần vào đư�
 - **Secrets:**
   - Bắt buộc: `POSTGRES_PASSWORD`, `SECRET_KEY`, `ADMIN_PASSWORD`, `DP_WORKER_TOKEN`.
   - Tuỳ chọn: `PAGES_DISPATCH_TOKEN` (fine-grained PAT, chỉ repo này, quyền *Actions: Read and write*), `CLAUDE_CODE_OAUTH_TOKEN`.
-- **Variables:** `ADMIN_ENABLED` (`false` = tắt Admin), `PUBLIC_HTTP` / `PUBLIC_HTTP_PORT` (mở cổng HTTP của Caddy ra ngoài).
-- **Admin**, khi `ADMIN_ENABLED=true`: vào bằng SSH tunnel
-  ```bash
-  ssh -L 18088:127.0.0.1:18088 <user>@116.118.44.79
-  ```
-  rồi mở http://localhost:18088/admin.
+- **Variables:** `ADMIN_ENABLED` (`false` = tắt Admin), `HTTP_PORT` (mặc định 18088).
+- **Admin**, khi `ADMIN_ENABLED=true`: http://116.118.44.79:18088/admin, đăng nhập bằng mật khẩu admin.
+  HTTP thường nên mật khẩu đi dạng chưa mã hoá; muốn kín hơn thì vào qua SSH tunnel
+  (`ssh -L 18088:127.0.0.1:18088 <user>@116.118.44.79`, rồi mở http://localhost:18088/admin).
 
-Đăng nhập CLI cho worker, **một lần** qua SSH. Thông tin được lưu trong volume `daily-papers_agent-home`, nên deploy lại hay rebuild cũng không mất:
+Đăng nhập CLI cho worker, **một lần** qua SSH. Container chạy bằng user `agent` (HOME=`/home/agent`), và cả `/home/agent` là volume `daily-papers_agent-home`. Kimi Code ghi token OAuth thành file trong `~/.kimi-code` (không dùng keyring), Claude Code ghi vào `~/.claude` và `~/.claude.json`, nên deploy lại hay rebuild cũng không mất. Chỉ mất khi xoá volume (`docker compose down -v`, `docker volume rm`):
 
 ```bash
 docker exec -it daily-papers-worker-1 kimi login     # device code: mở URL trên điện thoại/laptop
@@ -64,7 +62,7 @@ Sau đó vào Admin → Workers: runner hiện xanh là xong. Cấu hình model,
 ### Chạy tay không qua Actions
 
 ```bash
-cp .env.copy .env            # điền POSTGRES_PASSWORD, SECRET_KEY, ADMIN_PASSWORD, DOMAIN, CORS_ORIGINS, DP_WORKER_TOKEN
+cp .env.copy .env            # điền POSTGRES_PASSWORD, SECRET_KEY, ADMIN_PASSWORD, HTTP_PORT, CORS_ORIGINS, DP_WORKER_TOKEN
 docker compose up -d --build
 set -a; . ./.env; set +a
 docker compose exec -e DP_WORKER_TOKEN api dp-admin ensure-worker server
@@ -92,7 +90,7 @@ docker compose exec -e DP_WORKER_TOKEN api dp-admin ensure-worker server
 
 ```bash
 cd worker && uv venv && uv pip install -e '.[browser]' && .venv/bin/playwright install chromium --only-shell
-DP_SERVER=https://<DOMAIN> DP_WORKER_TOKEN=dpw_... .venv/bin/dp-worker start
+DP_SERVER=http://116.118.44.79:18088 DP_WORKER_TOKEN=dpw_... .venv/bin/dp-worker start
 .venv/bin/dp-worker doctor        # CLI nào đã cài / đã đăng nhập
 ```
 
