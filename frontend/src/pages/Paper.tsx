@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AnimationFrame, TagLinks } from '../components/Bits';
-import { animationOf, loadIndex, loadPaper, shortDate, useLoad, type Paper } from '../data';
+import { STATIC, animationOf, loadIndex, loadPaper, shortDate, useLoad, type Paper } from '../data';
 import { md } from '../markdown';
 
 const SECTIONS = [
@@ -71,7 +71,15 @@ export default function PaperPage() {
       .map((x) => x.p);
   }, [paper, index]);
 
+  // Static site only carries the last N digest days: older (or unknown) arXiv ids go to the paper's
+  // Hugging Face page, which links to arXiv, PDF and code.
+  const outside = STATIC && paper === undefined && /^\d{4}\.\d{4,5}(v\d+)?$/.test(id);
+  useEffect(() => {
+    if (outside) window.location.replace(`https://huggingface.co/papers/${id}`);
+  }, [outside, id]);
+
   if (paper === null) return <div className="loading">Đang mở sách…</div>;
+  if (outside) return <div className="loading">Bài này nằm ngoài khoảng thời gian của trang, đang chuyển sang Hugging Face…</div>;
   if (!paper) return <div className="loading">Không tìm thấy bài này trong thư viện.</div>;
 
   const anim = animationOf(paper);
@@ -79,7 +87,7 @@ export default function PaperPage() {
 
   return (
     <div className="paper">
-      <aside className="paper-side">
+      <aside className="paper-toc">
         <div className="rail-card">
           <h4>Mục lục</h4>
           <ul className="toc">
@@ -90,46 +98,6 @@ export default function PaperPage() {
             ))}
           </ul>
         </div>
-        <div className="rail-card">
-          <h4>Liên kết <span className="muted">{links.length}</span></h4>
-          <ul className="link-list">
-            {links.map((l) => (
-              <li key={l.label}>
-                <a href={l.href} target="_blank" rel="noreferrer" title={l.href}>
-                  <span className="li-ico" style={{ '--h': `var(--c${l.c})` } as CSSProperties}>{l.ico}</span>
-                  <span className="li-txt">
-                    <b>{l.label}</b>
-                    <small>{l.href.replace(/^https?:\/\/(www\.)?/, '')}</small>
-                  </span>
-                  <span className="li-go">↗</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="rail-card">
-          <h4>Thông tin</h4>
-          <dl className="facts">
-            <dt>Xuất bản</dt><dd>{shortDate(paper.published)}</dd>
-            <dt>Biên mục</dt><dd>{shortDate(paper.date)}</dd>
-            <dt>Tác giả</dt><dd>{paper.authors.length}{paper.authors.length >= 5 ? '+' : ''} người</dd>
-            <dt>Chủ đề</dt><dd>{paper.tags.length}</dd>
-            <dt>Upvote</dt><dd className="upvote">▲ {paper.upvotes}</dd>
-          </dl>
-        </div>
-        {related.length > 0 && (
-          <div className="rail-card">
-            <h4>Cùng chủ đề <span className="muted">{related.length} bài</span></h4>
-            <ul className="related">
-              {related.map((p) => (
-                <li key={p.id}>
-                  <Link to={`/paper/${p.id}`}>{p.title}</Link>
-                  <div className="muted">{shortDate(p.date)} · ▲ {p.upvotes}</div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </aside>
       <article className="reveal">
         <header className="paper-head">
@@ -196,6 +164,48 @@ export default function PaperPage() {
           <Prose src={paper.conclusion} />
         </section>
       </article>
+      <aside className="paper-side">
+        <div className="rail-card">
+          <h4>Liên kết <span className="muted">{links.length}</span></h4>
+          <ul className="link-list">
+            {links.map((l) => (
+              <li key={l.label}>
+                <a href={l.href} target="_blank" rel="noreferrer" title={l.href}>
+                  <span className="li-ico" style={{ '--h': `var(--c${l.c})` } as CSSProperties}>{l.ico}</span>
+                  <span className="li-txt">
+                    <b>{l.label}</b>
+                    <small>{l.href.replace(/^https?:\/\/(www\.)?/, '')}</small>
+                  </span>
+                  <span className="li-go">↗</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="rail-card">
+          <h4>Thông tin</h4>
+          <dl className="facts">
+            <dt>Xuất bản</dt><dd>{shortDate(paper.published)}</dd>
+            <dt>Biên mục</dt><dd>{shortDate(paper.date)}</dd>
+            <dt>Tác giả</dt><dd>{paper.authors.length}{paper.authors.length >= 5 ? '+' : ''} người</dd>
+            <dt>Chủ đề</dt><dd>{paper.tags.length}</dd>
+            <dt>Upvote</dt><dd className="upvote">▲ {paper.upvotes}</dd>
+          </dl>
+        </div>
+        {related.length > 0 && (
+          <div className="rail-card">
+            <h4>Cùng chủ đề <span className="muted">{related.length} bài</span></h4>
+            <ul className="related">
+              {related.map((p) => (
+                <li key={p.id}>
+                  <Link to={`/paper/${p.id}`}>{p.title}</Link>
+                  <div className="muted">{shortDate(p.date)} · ▲ {p.upvotes}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

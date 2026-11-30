@@ -7,6 +7,7 @@ import getpass
 import json
 import os
 import sys
+from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
@@ -26,6 +27,13 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backfill", help="Chạy lại các ngày, vd: 2026-11-20 hoặc 2026-11-20..2026-11-25")
     b.add_argument("days", nargs="+")
     sub.add_parser("run-daily", help="Chạy lượt hằng ngày ngay (kèm chạy bù)")
+    ex = sub.add_parser("export-static", help="Xuất dữ liệu tĩnh cho GitHub Pages (cửa sổ public_window_days)")
+    ex.add_argument("out", type=Path)
+    ex.add_argument("--window", type=int, default=None, help="số ngày, mặc định theo cài đặt public_window_days")
+    st = sub.add_parser("set", help="Đổi một cài đặt, vd: dp-admin set public_window_days 365")
+    st.add_argument("key")
+    st.add_argument("value", help="giá trị JSON (số, true/false, chuỗi trong nháy kép) hoặc chuỗi thường")
+    sub.add_parser("publish", help="Yêu cầu build lại trang GitHub Pages ngay")
     imp = sub.add_parser("import-legacy", help="Nhập dữ liệu hệ thống cũ (JSON do frontend/scripts/build_mock_data.py sinh ra)")
     imp.add_argument("mock_dir", type=Path)
     args = ap.parse_args(argv)
@@ -55,6 +63,26 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "run-daily":
         for run in c.digest.scheduled():
             print(f"{run.digest_date}  {run.trigger.value}  {run.status.value}  lấy {run.fetched} bài")
+    elif args.cmd == "export-static":
+        from .infrastructure.static_export import export_site
+
+        print(json.dumps(export_site(c, args.out, args.window), ensure_ascii=False))
+    elif args.cmd == "set":
+        try:
+            value = json.loads(args.value)
+        except json.JSONDecodeError:
+            value = args.value
+        if args.key not in asdict(c.settings.get()):
+            print(f"Không có cài đặt '{args.key}'", file=sys.stderr)
+            return 2
+        s = c.settings.update({args.key: value})
+        print(f"{args.key} = {json.dumps(getattr(s, args.key), ensure_ascii=False, default=str)}")
+    elif args.cmd == "publish":
+        dispatch = getattr(c.publisher, "dispatch", None)
+        if dispatch is None:
+            print("Chưa cấu hình PAGES_DISPATCH_TOKEN", file=sys.stderr)
+            return 1
+        return 0 if dispatch("manual: dp-admin publish") else 1
     elif args.cmd == "import-legacy":
         from .infrastructure.legacy import import_mock_dir
 

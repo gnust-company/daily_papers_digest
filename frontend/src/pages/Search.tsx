@@ -7,6 +7,7 @@ import {
   hue,
   isoDate,
   loadIndex,
+  loadMeta,
   parseDate,
   searchPapers,
   shortDate,
@@ -56,6 +57,7 @@ const SORTS: [string, string][] = [['relevance', 'Liên quan'], ['upvotes', 'Upv
 
 export default function Search() {
   const index = useLoad(loadIndex, []);
+  const meta = useLoad(loadMeta, []);
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
   const query = useDebounced(q.trim(), 220);
@@ -172,6 +174,7 @@ export default function Search() {
         <div className="results" aria-busy={busy}>
           <div className="muted" style={{ fontSize: 13, margin: '8px 0 6px' }}>
             {res ? `${total.toLocaleString('vi-VN')} kết quả` : 'Đang tìm…'}
+            {meta && <span title="Bài cũ hơn vẫn được lưu, chỉ không đưa lên trang này"> · trong {meta.window_days} ngày gần nhất</span>}
           </div>
           {err && <p className="form-err">Không gọi được máy chủ tìm kiếm: {err}</p>}
           {items.map((p) => (

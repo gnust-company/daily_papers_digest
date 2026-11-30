@@ -49,6 +49,33 @@ export interface Tag {
 // ---------------------------------------------------------------------------
 
 export const MOCK = import.meta.env.VITE_DATA === 'mock';
+/**
+ * Static site (GitHub Pages): JSON exported from Postgres by `dp-admin export-static`, covering
+ * the last `window_days` digest days. The reader never calls the API.
+ */
+export const STATIC = import.meta.env.VITE_DATA === 'static';
+const FILES = MOCK ? '/mock' : STATIC ? '/data' : null;
+const file = (path: string) => assetUrl(`${FILES}${path}`);
+
+export interface SiteMeta {
+  window_days: number;
+  start: string;
+  end: string;
+  generated_at: string;
+}
+
+let metaPromise: Promise<SiteMeta | null> | null = null;
+/** Window of the static site; null when data comes from the live API (everything is there). */
+export function loadMeta(): Promise<SiteMeta | null> {
+  metaPromise ??= STATIC ? getJson<SiteMeta>(file('/meta.json')).catch(() => null) : Promise.resolve(null);
+  return metaPromise;
+}
+
+let searchTextPromise: Promise<Record<string, string>> | null = null;
+function loadSearchText(): Promise<Record<string, string>> {
+  searchTextPromise ??= STATIC ? getJson<Record<string, string>>(file('/search.json')).catch(() => ({})) : Promise.resolve({});
+  return searchTextPromise;
+}
 
 let indexPromise: Promise<PaperSummary[]> | null = null;
 let tagsPromise: Promise<Tag[]> | null = null;
@@ -61,7 +88,7 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 export function loadIndex(): Promise<PaperSummary[]> {
-  indexPromise ??= getJson<PaperSummary[]>(MOCK ? assetUrl('/mock/index.json') : '/api/papers/index').catch((e) => {
+  indexPromise ??= getJson<PaperSummary[]>(FILES ? file('/index.json') : '/api/papers/index').catch((e) => {
     indexPromise = null;
     throw e;
   });
@@ -69,13 +96,13 @@ export function loadIndex(): Promise<PaperSummary[]> {
 }
 
 export function loadTags(): Promise<Tag[]> {
-  tagsPromise ??= getJson<Tag[]>(MOCK ? assetUrl('/mock/tags.json') : '/api/tags');
+  tagsPromise ??= getJson<Tag[]>(FILES ? file('/tags.json') : '/api/tags');
   return tagsPromise;
 }
 
 export function loadPaper(id: string): Promise<Paper> {
   if (!paperCache.has(id)) {
-    const p = getJson<Paper>(MOCK ? assetUrl(`/mock/papers/${id}.json`) : `/api/papers/${encodeURIComponent(id)}`);
+    const p = getJson<Paper>(FILES ? file(`/papers/${id}.json`) : `/api/papers/${encodeURIComponent(id)}`);
     p.catch(() => paperCache.delete(id));
     paperCache.set(id, p);
   }
@@ -102,26 +129,29 @@ export interface SearchResult {
  * Mock mode: the same semantics in the browser over the static index.
  */
 export async function searchPapers(sp: SearchParams): Promise<SearchResult> {
-  if (!MOCK) {
+  if (!FILES) {
     const qs = new URLSearchParams({ q: sp.q, sort: sp.sort, limit: String(sp.limit), offset: String(sp.offset) });
     if (sp.tag) qs.append('tag', sp.tag);
     if (sp.start) qs.set('start', sp.start);
     return getJson<SearchResult>(`/api/search?${qs}`);
   }
-  const index = await loadIndex();
+  const [index, text] = await Promise.all([loadIndex(), loadSearchText()]);
   const terms = fold(sp.q).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const hits: { p: PaperSummary; score: number }[] = [];
+  const seen = new Set<string>(); // a re-shown paper can appear on several days
   for (const p of index) {
+    if (seen.has(p.id)) continue;
     if (sp.tag && !p.tags.includes(sp.tag)) continue;
     if (sp.start && p.date < sp.start) continue;
-    const title = fold(p.title), tags = fold(p.tags.join(' ')), body = fold(`${p.summary} ${p.authors.join(' ')}`);
+    const title = fold(p.title), tags = fold(p.tags.join(' '));
+    const body = fold(`${p.summary} ${text[p.id] ?? ''} ${p.authors.join(' ')}`);
     let score = 0;
     for (const t of terms) {
       const s = (title.includes(t) ? 5 : 0) + (tags.includes(t) ? 3 : 0) + (body.includes(t) ? 1 : 0);
       if (!s) { score = -1; break; }
       score += s;
     }
-    if (score >= 0) hits.push({ p, score });
+    if (score >= 0) { hits.push({ p, score }); seen.add(p.id); }
   }
   if (sp.sort === 'upvotes') hits.sort((a, b) => b.p.upvotes - a.p.upvotes);
   else if (sp.sort === 'newest' || !terms.length) hits.sort((a, b) => b.p.date.localeCompare(a.p.date) || b.p.upvotes - a.p.upvotes);
@@ -138,6 +168,7 @@ export async function searchPapers(sp: SearchParams): Promise<SearchResult> {
 /** Where a paper's animation lives (API: served as text, rendered via iframe srcdoc). */
 export function animationOf(p: { id: string; has_animation?: boolean; animation_caption?: string }): { src: string; caption: string } | null {
   if (MOCK) return MOCK_ANIMATIONS[p.id] ?? null;
+  if (STATIC) return p.has_animation ? { src: file(`/animations/${p.id}.txt`), caption: p.animation_caption ?? '' } : null;
   return p.has_animation ? { src: apiUrl(`/api/papers/${encodeURIComponent(p.id)}/animation`), caption: p.animation_caption ?? '' } : null;
 }
 

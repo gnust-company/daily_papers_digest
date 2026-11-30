@@ -6,7 +6,8 @@ import react from '@vitejs/plugin-react';
 /**
  * Two production builds share this config:
  * - Server (frontend/Dockerfile → Caddy): same origin as the API. No env needed; Caddy sends the CSP header.
- * - GitHub Pages: VITE_BASE=/<repo>/ and VITE_API_BASE=https://<api host>. Pages cannot set
+ * - GitHub Pages: VITE_BASE=/<repo>/ with VITE_DATA=static (JSON from `dp-admin export-static` in
+ *   public/data, no API) or VITE_API_BASE=https://<api host>. Pages cannot set
  *   headers, so the CSP goes in a <meta> tag (srcdoc animation iframes inherit it), and
  *   404.html = index.html makes deep links like /<repo>/paper/2611.0001 load the SPA.
  */
@@ -16,8 +17,8 @@ function pagesSupport(api: string): Plugin {
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     'font-src https://fonts.gstatic.com',
-    `img-src 'self' data: blob: ${api}`,
-    `connect-src 'self' ${api}`,
+    `img-src 'self' data: blob: ${api}`.trim(),
+    `connect-src 'self' ${api}`.trim(),
     "frame-src 'self' about: data:",
     "object-src 'none'",
     "base-uri 'none'",
@@ -47,7 +48,7 @@ export default defineConfig(({ mode }) => {
   const api = (env.VITE_API_BASE ?? '').replace(/\/$/, '');
   return {
     base: env.VITE_BASE || '/',
-    plugins: [react(), ...(api ? [pagesSupport(api)] : [])],
+    plugins: [react(), ...(api || env.VITE_DATA === 'static' ? [pagesSupport(api)] : [])],
     // In dev, /api goes to the FastAPI server (uvicorn on :8000). On the server Caddy does the same.
     server: {
       port: 5173,

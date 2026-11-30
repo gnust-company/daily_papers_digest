@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PaperEntry } from '../components/Bits';
-import { groupByDate, hue, isoDate, loadIndex, longDate, parseDate, slug, useLoad, type PaperSummary } from '../data';
+import { groupByDate, hue, isoDate, loadIndex, loadMeta, longDate, parseDate, slug, useLoad, type PaperSummary } from '../data';
 
 const DAILY_TARGET = 10;
 const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -9,6 +9,7 @@ const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 /** Month calendar: days with a digest are links, the selected day is filled. */
 function MonthCalendar({ counts, current, latest }: { counts: Map<string, number>; current: string; latest: string }) {
   const navigate = useNavigate();
+  const meta = useLoad(loadMeta, []);
   const [month, setMonth] = useState(() => current.slice(0, 7));
   useEffect(() => {
     setMonth(current.slice(0, 7));
@@ -31,7 +32,12 @@ function MonthCalendar({ counts, current, latest }: { counts: Map<string, number
       <div className="cal-head">
         <span className="cal-title">Tháng {m}, {y}</span>
         <span className="cal-nav">
-          <button aria-label="Tháng trước" disabled={idx <= 0} onClick={() => setMonth(months[idx - 1])}>‹</button>
+          <button
+            aria-label="Tháng trước"
+            title={idx <= 0 && meta ? `Trang chỉ lưu ${meta.window_days} ngày gần nhất` : 'Tháng trước'}
+            disabled={idx <= 0}
+            onClick={() => setMonth(months[idx - 1])}
+          >‹</button>
           <button aria-label="Tháng sau" disabled={idx >= months.length - 1} onClick={() => setMonth(months[idx + 1])}>›</button>
         </span>
       </div>

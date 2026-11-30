@@ -179,6 +179,7 @@ export interface Settings {
   prefilter_keywords: string[];
   excluded_topics: { name: string; description: string }[];
   animation_max_kb: number;
+  public_window_days: number;
 }
 
 export const RUNNER_LABEL: Record<string, string> = { kimi: 'Kimi Code', claude: 'Claude Code' };

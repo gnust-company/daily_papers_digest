@@ -2,8 +2,8 @@ name: Deploy
 
 # Server: self-hosted runner `runner-79` (116.118.44.79) runs docker compose
 #   (Postgres, API, Caddy TLS for the API host, worker, nightly backup).
-# Reader UI: GitHub Pages (no admin section), calling the API at https://$API_DOMAIN.
-# Admin UI: https://$API_DOMAIN/admin (password login), served by Caddy on the server.
+# Reader UI: static GitHub Pages site (publish-pages.yml, called at the end); it never calls the server.
+# Admin UI: served by Caddy on the server at /admin (password login) when ADMIN_ENABLED is true.
 #
 # Repository secrets (Settings → Secrets and variables → Actions → Secrets):
 #   POSTGRES_PASSWORD   internal DB password (never leaves the server)
@@ -11,6 +11,8 @@ name: Deploy
 #   ADMIN_PASSWORD      admin password, used to create the account on the FIRST start only
 #   DP_WORKER_TOKEN     dpw_… token the compose worker uses; registered here by `dp-admin ensure-worker`
 #   CLAUDE_CODE_OAUTH_TOKEN   optional (`claude setup-token`), instead of logging in inside the container
+#   PAGES_DISPATCH_TOKEN      optional fine-grained PAT (this repo, Actions: read and write); lets the API
+#                             start publish-pages.yml as soon as a digest day finishes
 # Repository variables (→ Variables):
 #   API_DOMAIN          default 116-118-44-79.sslip.io (any hostname whose A record is the server IP)
 
@@ -23,6 +25,7 @@ on:
       - frontend/**
       - docker-compose.yml
       - .github/workflows/deploy.yml
+      - .github/workflows/publish-pages.yml
   workflow_dispatch:
     inputs:
       target:
@@ -40,8 +43,6 @@ concurrency:
 
 env:
   API_DOMAIN: ${{ vars.API_DOMAIN || '116-118-44-79.sslip.io' }}
-  # What the Pages build calls. Default https://$API_DOMAIN; e.g. http://116.118.44.79:18088 to use plain HTTP.
-  API_BASE: ${{ vars.API_BASE || format('https://{0}', vars.API_DOMAIN || '116-118-44-79.sslip.io') }}
   # true = also publish Caddy's HTTP port on all interfaces (http://<server-ip>:<port>).
   PUBLIC_HTTP: ${{ vars.PUBLIC_HTTP || 'false' }}
   PUBLIC_HTTP_PORT: ${{ vars.PUBLIC_HTTP_PORT || '18088' }}
@@ -121,13 +122,14 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           DP_WORKER_TOKEN: ${{ secrets.DP_WORKER_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          PAGES_DISPATCH_TOKEN: ${{ secrets.PAGES_DISPATCH_TOKEN }}
           DOMAIN: ${{ env.CADDY_DOMAIN }}
           CORS_ORIGINS: ${{ env.PAGES_ORIGIN }}
         run: |
           umask 077
           : > .env
           # Single quotes: docker compose reads them literally (no $ interpolation, # is not a comment).
-          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN DOMAIN CORS_ORIGINS HTTP_BIND HTTP_PORT HTTPS_PORT ADMIN_ENABLED; do
+          for v in POSTGRES_PASSWORD SECRET_KEY ADMIN_PASSWORD DP_WORKER_TOKEN CLAUDE_CODE_OAUTH_TOKEN PAGES_DISPATCH_TOKEN DOMAIN CORS_ORIGINS HTTP_BIND HTTP_PORT HTTPS_PORT ADMIN_ENABLED; do
             case "${!v}" in *"'"*|*$'\n'*) echo "::error::$v must not contain a single quote or newline"; exit 1;; esac
             printf "%s='%s'\n" "$v" "${!v}" >> .env
           done
@@ -212,49 +214,14 @@ jobs:
           docker compose ps
           docker image prune -f >/dev/null
 
-  pages-build:
-    if: github.event_name == 'push' || inputs.target != 'server'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Build
-        working-directory: frontend
-        env:
-          VITE_BASE: /${{ github.event.repository.name }}/
-          VITE_API_BASE: ${{ env.API_BASE }}
-          VITE_ADMIN: "false"  # public site: no admin section in the bundle
-        run: |
-          npm ci
-          npm run build
-          rm -rf dist/mock
-          if grep -rqE 'api/admin|dp_admin_token' dist; then echo "::error::admin code leaked into the Pages build"; exit 1; fi
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: frontend/dist
-
-  pages-deploy:
-    needs: [pages-build, server]
-    # Publish even when only the Pages build ran (target=pages), never after a failed server deploy.
-    if: always() && needs.pages-build.result == 'success' && needs.server.result != 'failure'
-    runs-on: ubuntu-latest
+  pages:
+    needs: server
+    # After a server update (or alone with target=pages); never after a failed server deploy.
+    if: always() && needs.server.result != 'failure'
+    uses: ./.github/workflows/publish-pages.yml
+    with:
+      force: true
     permissions:
+      contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: API reachable from the Internet
-        run: |
-          for i in $(seq 1 10); do
-            curl -fsS --max-time 15 "$API_BASE/api/health" && exit 0
-            sleep 10
-          done
-          echo "::warning::$API_BASE is not reachable from GitHub's network; the site will load but show no data."
-      - id: deployment
-        uses: actions/deploy-pages@v4

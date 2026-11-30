@@ -1,0 +1,107 @@
+name: Publish Pages
+
+# Static reader site on GitHub Pages. The site never calls the server: the self-hosted runner
+# (same machine as Postgres) exports the last `public_window_days` digest days to JSON, builds
+# the SPA in static mode and publishes it.
+#
+# Triggers
+# - workflow_dispatch: sent by the API when a digest day finishes (PAGES_DISPATCH_TOKEN), by
+#   `dp-admin publish`, or by hand.
+# - workflow_call: from Deploy, after the server is updated (code changes).
+# - schedule: safety net if a dispatch was missed.
+# The export carries a content hash; when it matches what is already live, nothing is deployed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why (shown in the run log)
+        required: false
+        default: manual
+      force:
+        description: Deploy even if the data did not change
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      force:
+        type: boolean
+        default: true
+  schedule:
+    - cron: "30 6 * * *"   # 13:30 Asia/Ho_Chi_Minh, a few hours after the 10:00 digest run
+    - cron: "0 14 * * *"   # 21:00
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, runner-79]
+    timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Export the public window from Postgres
+        run: |
+          echo "Reason: ${{ inputs.reason || github.event_name }}"
+          [ "$(docker inspect -f '{{.State.Health.Status}}' daily-papers-api-1 2>/dev/null)" = healthy ] || {
+            echo "::error::daily-papers-api-1 is not healthy. Run the Deploy workflow first."; exit 1; }
+          docker exec -u 0 daily-papers-api-1 rm -rf /tmp/site-data
+          docker exec daily-papers-api-1 dp-admin export-static /tmp/site-data
+          rm -rf frontend/public/data
+          docker cp daily-papers-api-1:/tmp/site-data frontend/public/data
+          docker exec -u 0 daily-papers-api-1 rm -rf /tmp/site-data
+          cat frontend/public/data/meta.json; echo
+
+      - name: Compare with the live site
+        id: compare
+        env:
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+          LIVE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/meta.json
+        run: |
+          new=$(grep -o '"version":"[^"]*"' frontend/public/data/meta.json)
+          live=$(curl -fsS --max-time 15 "$LIVE" 2>/dev/null | grep -o '"version":"[^"]*"' || true)
+          echo "export: $new | live: ${live:-none}"
+          if [ "$FORCE" = true ] || [ "$new" != "$live" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Live site already has this data; nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build the static site
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e VITE_DATA=static -e VITE_ADMIN=false -e VITE_BASE="/${{ github.event.repository.name }}/" \
+            -v "$PWD/frontend:/src" -w /src node:22-alpine sh -c "npm ci --no-audit --no-fund && npm run build"
+          rm -rf frontend/dist/mock frontend/dist/animations  # dev-only mock files
+          if grep -rqE 'api/admin|dp_admin_token|/api/papers' frontend/dist/assets; then
+            echo "::error::the static build still references the API"; exit 1
+          fi
+          du -sh frontend/dist | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.compare.outputs.changed == 'true'
+        with:
+          path: frontend/dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

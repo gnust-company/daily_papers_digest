@@ -237,3 +237,6 @@ class AppSettings:
     )
     excluded_topics: list[ExcludedTopic] = field(default_factory=list)
     animation_max_kb: int = 300
+    # The public (GitHub Pages) site only carries papers from digest days within this many days.
+    # Older papers stay in the database and keep working as cache; only the static site drops them.
+    public_window_days: int = 365

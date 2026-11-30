@@ -236,3 +236,48 @@ def test_ensure_worker_is_idempotent_and_rotates(env):
         c.workers.authenticate(t1)
     with pytest.raises(ValidationFailed):
         c.workers.ensure("server", "short")
+
+
+class RecordingPublisher:
+    def __init__(self) -> None:
+        self.reasons: list[str] = []
+
+    def request(self, reason: str) -> None:
+        self.reasons.append(reason)
+
+
+def test_static_export_window_and_publish_trigger(env, worker, tmp_path):
+    import json
+
+    from app.infrastructure.static_export import export_site
+
+    c, src, _ = env
+    w, _ = worker
+    pub = RecordingPublisher()
+    c.digest._publisher = pub
+    set_n(c, 1)
+    seed_tags(c, "Agents", "Benchmark")
+    old, new = date(2026, 10, 1), D2  # today (clock) is 29/11 → digest day 28/11
+    src.days[old] = [paper("2610.00001", 50)]
+    src.days[new] = [paper("2611.00002", 60)]
+    c.digest.run_day(old, RunTrigger.MANUAL)
+    finish(c, w)
+    c.digest.run_day(new, RunTrigger.MANUAL)
+    assert pub.reasons == ["digest 2026-10-01 done"]  # a day closes when its last slot is decided
+    finish(c, w)
+    assert pub.reasons[-1] == "digest 2026-11-28 done"
+
+    meta = export_site(c, tmp_path / "site", window_days=30)
+    assert (meta["start"], meta["end"], meta["papers"]) == ("2026-10-30", "2026-11-28", 1)
+    index = json.loads((tmp_path / "site/index.json").read_text())
+    assert [r["id"] for r in index] == ["2611.00002"] and index[0]["date"] == "2026-11-28"
+    assert (tmp_path / "site/papers/2611.00002.json").exists()
+    assert not (tmp_path / "site/papers/2610.00001.json").exists()  # outside the window, still in the DB
+    assert (tmp_path / "site/animations/2611.00002.txt").read_text().startswith("<!doctype html>")
+    assert "2611.00002" in json.loads((tmp_path / "site/search.json").read_text())
+    with c.jobs._uow() as uow:
+        assert uow.papers.get_content("2610.00001") is not None
+
+    again = export_site(c, tmp_path / "site", window_days=30)
+    assert again["version"] == meta["version"]  # unchanged data → same hash → no redeploy
+    assert export_site(c, tmp_path / "wide", window_days=365)["papers"] == 2

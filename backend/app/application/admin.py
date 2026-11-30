@@ -158,6 +158,8 @@ class SettingsService:
             problems.append("Timeout 5–120 phút.")
         if not 50 <= s.animation_max_kb <= 1000:
             problems.append("Giới hạn animation 50–1000 KB.")
+        if not 7 <= s.public_window_days <= 3650:
+            problems.append("Cửa sổ trang công khai 7–3650 ngày.")
         for t in s.excluded_topics:
             if not t.name.strip() or len(t.description.strip()) < 10:
                 problems.append("Mỗi topic loại trừ cần tên và mô tả (≥ 10 ký tự) để agent hiểu.")
