@@ -39,3 +39,13 @@ def test_theme_injection_and_markdown():
     assert '<html lang="vi" class="dark">' in inject_theme('<html lang="vi"><body></body></html>', "dark")
     md = html_to_markdown('<html><body><nav>x</nav><article><h2>Intro</h2><p>A <math alttext="x^2"></math> b</p></article></body></html>')
     assert "## Intro" in md and "$x^2$" in md and "x\n" not in md.split("Intro")[0]
+
+
+def test_animation_aspect_and_framing():
+    from dp_worker.animation_check import _as_framed, aspect_of
+
+    assert aspect_of('<meta name="dp-aspect" content="16:10">') == 1.6
+    assert aspect_of('<meta content="4/3" name=dp-aspect>') == 4 / 3
+    assert aspect_of("<meta name='viewport' content='16:10'>") is None
+    framed = _as_framed("<html><head><title>x</title></head><body></body></html>", "dark")
+    assert '<html class="dark">' in framed and framed.index("background:#1b1a18") < framed.index("<title>")

@@ -65,8 +65,8 @@ Chi tiết về runner, đăng nhập CLI trong container và cấu hình: xem [
 | `id` | arXiv ID (khoá chính) |
 | `title`, `title_norm`, `authors[]`, `published_at`, `digest_date`, `upvotes`, `links{}` | metadata |
 | `main_problem` | markdown |
-| `idea_animation` | HTML tự chứa, bắt buộc: trình bày ý tưởng chính theo từng bước, đặt đầu mục "Ý tưởng chính" |
-| `main_idea` | markdown: lời diễn giải animation, đi theo đúng thứ tự các bước trong hình, đặt ngay dưới animation |
+| `idea_animation` | HTML tự chứa, bắt buộc, đặt đầu mục "Ý tưởng chính". Agent tự chọn cách thể hiện; ràng buộc chỉ áp lên "tờ giấy": tỉ lệ khai báo bằng `<meta name="dp-aspect">` (4:3 đến 2:1), co giãn theo khung, chữ ≥ 10px ở chiều rộng 320px, theo theme |
+| `main_idea` | markdown: lời dẫn người đọc xem animation, gọi tên các thành phần như trong hình, đặt ngay dưới animation |
 | `animation_caption` | không dùng nữa (giữ cột cho tương thích) |
 | `analogy` | ví dụ đời thường (tuỳ chọn) |
 | `main_results`, `conclusion` | markdown |
@@ -102,7 +102,7 @@ Tìm kiếm dùng Postgres full-text kết hợp `pg_trgm` và `unaccent` (tìm 
 - Admin đăng nhập bằng session cookie (`HttpOnly`, `SameSite=Lax`), mật khẩu băm argon2, có rate limit cho trang đăng nhập. Muốn chắc hơn thì đặt `/admin` sau Cloudflare Access hoặc Tailscale.
 - Token worker và token job đều chỉ lưu bản băm. Token job hết hạn khi job kết thúc và chỉ gọi được nhóm `/api/job/*` của đúng job đó.
 - Nội dung PDF có thể chứa prompt injection, nên agent chỉ có công cụ hẹp: `dp` và đọc arXiv. Mọi output đều validate theo schema, markdown được sanitize khi hiển thị.
-- Animation được hiển thị bằng `iframe srcdoc` với `sandbox="allow-scripts"` (origin mờ, không đọc được cookie hay DOM của trang) và CSP `default-src 'none'` bên trong.
+- Animation được hiển thị bằng `iframe srcdoc` với `sandbox="allow-scripts"` (origin mờ, không đọc được cookie hay DOM của trang). Trên server, khung hưởng CSP của trang (`connect-src 'self'`); GitHub Pages không đặt được header nên chưa có lớp chặn mạng bên trong khung (việc còn lại: chèn thẻ meta CSP vào srcdoc).
 - Secrets đặt trong `.env` (`chmod 600`), không đưa vào image. Mỗi đêm `pg_dump` sang volume backup.
 
 ## 8. Các giai đoạn

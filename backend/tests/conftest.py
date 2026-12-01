@@ -81,7 +81,7 @@ def worker(env):
     return c.workers.authenticate(token), token
 
 
-GOOD_HTML = "<!doctype html><html><head><style>:root.dark{}</style></head><body><canvas></canvas><script>1</script></body></html>"
+GOOD_HTML = "<!doctype html><html><head><meta name=\"dp-aspect\" content=\"16:10\"><style>:root.dark{}</style></head><body><canvas></canvas><script>1</script></body></html>"
 
 
 def good_submission(tags: list[str]):

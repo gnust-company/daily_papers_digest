@@ -62,7 +62,7 @@ def _load(result: str, animation: str) -> dict:
 
 
 def _check(c: httpx.Client, body: dict) -> tuple[bool, bytes | None]:
-    local, thumb, note = animation_check.check(body.get("animation_html", ""))
+    local, thumb, note = animation_check.check(body.get("animation_html", ""), Path("check"))
     print(f"· {note}")
     r = c.post("/api/job/check", json=body)
     if r.status_code >= 400:

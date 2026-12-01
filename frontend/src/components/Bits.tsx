@@ -20,7 +20,22 @@ export function TagLinks({ tags, max }: { tags: string[]; max?: number }) {
 /** Agent-made animation, isolated in a sandboxed iframe (scripts only, opaque origin). */
 const animCache = new Map<string, Promise<string>>();
 
-export function AnimationFrame({ src, title, className }: { src: string; title: string; className?: string }) {
+/**
+ * Width/height the animation asks for via `<meta name="dp-aspect" content="16:10">`, clamped to 4:3–2:1
+ * (same rule as backend/app/domain/submission.py). Older animations without it get 16:10.
+ */
+export function animationAspect(html: string): number {
+  const tag = html.match(/<meta\b[^>]*\bname\s*=\s*["']?dp-aspect\b[^>]*>/i)?.[0];
+  const m = tag?.match(/\bcontent\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*[:/]\s*(\d+(?:\.\d+)?)\s*["']/i);
+  const r = m ? Number(m[1]) / Number(m[2]) : NaN;
+  return Number.isFinite(r) ? Math.min(2, Math.max(4 / 3, r)) : 16 / 10;
+}
+
+/**
+ * The agent's animation in an opaque-origin sandbox. The box takes the full width it is given and its
+ * height follows the animation's declared aspect ratio, so it scales with the screen instead of a fixed size.
+ */
+export function AnimationFrame({ src, title }: { src: string; title: string }) {
   const theme = useTheme();
   const [html, setHtml] = useState<string | null>(null);
   useEffect(() => {
@@ -32,10 +47,13 @@ export function AnimationFrame({ src, title, className }: { src: string; title: 
     };
   }, [src]);
   if (html === null) return null;
-  // v2 serves the agent's HTML as text, rendered via srcdoc in an opaque-origin
-  // sandbox. The page theme is injected as a class on <html>.
+  // The page theme is injected as a class on <html>.
   const doc = html.replace(/<html([^>]*)>/, `<html$1 class="${theme}">`);
-  return <iframe key={theme} className={className} srcDoc={doc} title={title} sandbox="allow-scripts" />;
+  return (
+    <div className="anim-box" style={{ aspectRatio: String(animationAspect(html)) }}>
+      <iframe key={theme} srcDoc={doc} title={title} sandbox="allow-scripts" />
+    </div>
+  );
 }
 
 /** Current effective theme; re-renders when the toggle fires `themechange`. */

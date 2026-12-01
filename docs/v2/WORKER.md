@@ -75,7 +75,7 @@ claim ──► chuẩn bị workspace ──► chạy CLI ──► agent gọ
 
 1. **Claim:** `POST /api/worker/claim` trả về job, `job_token` (chỉ dùng được cho job này), runner và model được chọn.
 2. **Workspace** `/work/<job_id>/` (xoá sau khi xong):
-   - `AGENTS.md`: quy tắc, schema output, topic loại trừ, ràng buộc animation (≤300 KB, không tải gì từ ngoài, có ResizeObserver, theo theme `.light` / `.dark`).
+   - `AGENTS.md`: quy tắc, schema output, topic loại trừ, ràng buộc của "tờ giấy" animation (tỉ lệ `dp-aspect` 4:3–2:1, co giãn theo khung, chữ ≥ 10px ở 320px, theo theme `.light` / `.dark`, ≤300 KB, không tải gì từ ngoài). Ý tưởng hình vẽ để agent tự do.
    - Symlink `CLAUDE.md` và `GEMINI.md` trỏ tới `AGENTS.md`.
    - `paper.json`: metadata và link. `paper.md`: arXiv HTML đã chuyển sang markdown. `paper.pdf`: dự phòng khi không có bản HTML.
    - `skills/dp/SKILL.md`: hướng dẫn dùng `dp` (cho runner nào hỗ trợ skill).
@@ -89,7 +89,7 @@ claim ──► chuẩn bị workspace ──► chạy CLI ──► agent gọ
    | `dp tags search <q>` | Tìm tag có sẵn và alias |
    | `dp tags propose <name> --reason "..."` | Đề xuất tag mới (gắn trạng thái pending) |
    | `dp tags rename <old> <new> --reason "..."` | Đề nghị đổi tên tag |
-   | `dp check result.json` | Validate schema ở server, mở `animation.html` bằng Chromium local: không lỗi console, đo kích thước, chụp thumbnail. Trả lỗi cụ thể để agent sửa |
+   | `dp check result.json` | Validate schema ở server, mở `animation.html` bằng Chromium local ở 320px và 720px rộng (cao theo tỉ lệ khai báo), cả hai theme: lỗi console, request ra ngoài, tràn khung, chữ quá nhỏ, nền không đổi theo theme, khung trống. Lưu ảnh chụp vào `check/`, chụp thumbnail. Trả lỗi cụ thể để agent sửa |
    | `dp submit result.json` | `dp check`, sau đó nộp. Nộp được thì job xong |
    | `dp reject --reason "..."` | Từ chối bài |
 
@@ -151,4 +151,4 @@ worker:
 - `kimi -p … --output-format stream-json` (Kimi Code 2.5.3): mỗi dòng là JSON với `role` = `assistant` (`content` hoặc `tool_calls`), `tool`, `meta` (`system.version`, `session.resume_hint`). Exit 0 khi xong, 1 khi chưa đăng nhập.
 - Thông tin đăng nhập của Kimi Code nằm ở `KIMI_CODE_HOME` (mặc định `~/.kimi-code`); trong container là volume `agent-home`.
 - Claude Code: `claude auth status --json` trả `loggedIn`; `--allowedTools` là tham số variadic nên luôn đặt cuối lệnh.
-- `dp check` mở animation bằng Chromium ở cả hai theme, chặn mọi request ra ngoài, bắt lỗi console và kiểm tra canvas có được vẽ. Lần chạy thử đã bắt được một lỗi thật trong animation mẫu (timestamp `requestAnimationFrame` âm làm vòng lặp dừng hẳn); quy tắc này đã được thêm vào AGENTS.md.
+- `dp check` mở animation bằng Chromium đúng kích thước khung trên trang (320px và 720px rộng, cả hai theme), chặn mọi request ra ngoài, bắt lỗi console, tràn khung, chữ dưới 10px trên điện thoại (cả chữ vẽ trên canvas), nền không đổi theo theme và khung trống. Lần chạy thử đã bắt được một lỗi thật trong animation mẫu (timestamp `requestAnimationFrame` âm làm vòng lặp dừng hẳn); quy tắc này đã được thêm vào AGENTS.md.

@@ -57,7 +57,7 @@ def test_main_idea_is_the_animation_narration():
     from app.domain.models import AppSettings
     from app.domain.submission import Submission, check
 
-    html = "<html><body><canvas></canvas></body></html>"
+    html = '<html><head><meta name="dp-aspect" content="16:10"></head><body><canvas></canvas></body></html>'
     sub = Submission("P" * 130, "I" * 170, html, "R" * 90, "K" * 70, ["A", "B"])
     assert check(sub, animation_max_kb=200) == []
 
@@ -66,4 +66,21 @@ def test_main_idea_is_the_animation_narration():
 
     text = render(AppSettings(), P())
     assert "animation_caption" not in text
-    assert "đi theo đúng thứ tự animation" in text
+    assert "Vẽ gì là do bạn quyết định" in text
+    assert "dp-aspect" in text
+    assert "2–5" not in text  # no imposed step structure
+
+
+def test_animation_aspect_is_required_and_bounded():
+    from app.domain.submission import Submission, animation_aspect, check
+
+    def problems(head: str) -> list[str]:
+        html = f"<html><head>{head}</head><body><svg></svg></body></html>"
+        return check(Submission("P" * 130, "I" * 170, html, "R" * 90, "K" * 70, ["A", "B"]), animation_max_kb=200)
+
+    assert animation_aspect('<meta content="3:2" name="dp-aspect">') == 1.5
+    assert animation_aspect("<meta name='dp-aspect' content='16 / 9'>") == 16 / 9
+    assert problems('<meta name="dp-aspect" content="16:10">') == []
+    assert any("Thiếu tỉ lệ" in p for p in problems(""))
+    assert any("ngoài khoảng" in p for p in problems('<meta name="dp-aspect" content="1:1">'))
+    assert any("ngoài khoảng" in p for p in problems('<meta name="dp-aspect" content="3:1">'))

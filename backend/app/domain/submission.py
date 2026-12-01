@@ -7,6 +7,20 @@ from dataclasses import dataclass, field
 
 _EXTERNAL = re.compile(r"""(?:src|href)\s*=\s*["']?\s*(?:https?:)?//""", re.I)
 _IMPORT = re.compile(r"""@import\s+url\(|import\s*\(\s*["']https?:""", re.I)
+_ASPECT_META = re.compile(r"""<meta\b[^>]*\bname\s*=\s*["']?dp-aspect\b[^>]*>""", re.I)
+_ASPECT_VALUE = re.compile(r"""\bcontent\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*[:/]\s*(\d+(?:\.\d+)?)\s*["']""", re.I)
+
+# The animation is shown at the reading column's width with height = width / aspect (frontend: Bits.tsx).
+ASPECT_MIN, ASPECT_MAX, ASPECT_DEFAULT = 4 / 3, 2.0, 16 / 10
+
+
+def animation_aspect(html: str) -> float | None:
+    """Width/height from `<meta name="dp-aspect" content="16:10">`; None if missing or malformed."""
+    tag = _ASPECT_META.search(html or "")
+    m = _ASPECT_VALUE.search(tag.group(0)) if tag else None
+    if not m or float(m.group(2)) == 0:
+        return None
+    return float(m.group(1)) / float(m.group(2))
 
 
 @dataclass
@@ -50,6 +64,11 @@ def check(sub: Submission, *, animation_max_kb: int, min_tags: int = 2, max_tags
         low = html.lower()
         if "<html" not in low:
             problems.append("Animation phải là một tài liệu HTML đầy đủ (có thẻ <html>).")
+        aspect = animation_aspect(html)
+        if aspect is None:
+            problems.append('Thiếu tỉ lệ khung: thêm `<meta name="dp-aspect" content="16:10">` vào <head> (từ 4:3 đến 2:1).')
+        elif not ASPECT_MIN - 1e-3 <= aspect <= ASPECT_MAX + 1e-3:
+            problems.append(f"Tỉ lệ khung {aspect:.2f} nằm ngoài khoảng cho phép 4:3 (1.33) đến 2:1 (2.0).")
         if "<canvas" not in low and "<svg" not in low:
             problems.append("Animation nên vẽ bằng <canvas> hoặc <svg>.")
         if _EXTERNAL.search(html) or _IMPORT.search(html):
