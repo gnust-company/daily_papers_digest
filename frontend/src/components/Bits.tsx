@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { animationOf, authorLine, dayMonth, hue, slug, type PaperSummary } from '../data';
 
@@ -110,4 +111,24 @@ export function useToast(): [ReactNode, (msg: string) => void] {
     return () => clearTimeout(t);
   }, [msg]);
   return [msg ? <div className="toast" role="status">{msg}</div> : null, setMsg];
+}
+
+/**
+ * Side drawer rendered into <body>: a `position: fixed` element inside an ancestor with a transform
+ * (e.g. the `.reveal` page animation) would otherwise be positioned and clipped relative to that ancestor.
+ */
+export function Drawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="drawer-wrap" onClick={onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={label}>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
 }

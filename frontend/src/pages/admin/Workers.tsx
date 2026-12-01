@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ago, api, errText, RUNNER_LABEL, type WorkerConfig, type WorkerRow } from '../../api';
-import { useToast } from '../../components/Bits';
+import { Drawer, useToast } from '../../components/Bits';
 import { usePoll } from './AdminLayout';
 
 const RUNNERS = ['kimi', 'claude'] as const;
@@ -36,8 +36,7 @@ function ConfigDrawer({ w, onClose, onSaved }: { w: WorkerRow; onClose: () => vo
     }
   };
   return (
-    <div className="drawer-wrap" onClick={onClose}>
-      <div className="drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Cấu hình worker">
+    <Drawer label="Cấu hình worker" onClose={onClose}>
         <div className="kicker">Cấu hình worker</div>
         <h2>{w.name}</h2>
         <p className="sec" style={{ fontSize: 14, marginTop: 0 }}>
@@ -96,8 +95,7 @@ function ConfigDrawer({ w, onClose, onSaved }: { w: WorkerRow; onClose: () => vo
           <button className="btn primary" onClick={save}>Lưu cấu hình</button>
           <button className="btn ghost" onClick={onClose}>Huỷ</button>
         </div>
-      </div>
-    </div>
+    </Drawer>
   );
 }
 
@@ -115,8 +113,7 @@ function AddDrawer({ onClose, onCreated }: { onClose: () => void; onCreated: () 
     }
   };
   return (
-    <div className="drawer-wrap" onClick={onClose}>
-      <div className="drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Thêm worker">
+    <Drawer label="Thêm worker" onClose={onClose}>
         <div className="kicker">Thêm worker</div>
         <h2>Kết nối một máy chạy agent</h2>
         {!token ? (
@@ -145,8 +142,7 @@ function AddDrawer({ onClose, onCreated }: { onClose: () => void; onCreated: () 
             <button className="btn primary" onClick={onClose}>Xong</button>
           </>
         )}
-      </div>
-    </div>
+    </Drawer>
   );
 }
 
@@ -190,7 +186,12 @@ export default function Workers() {
                 <dt>Heartbeat</dt>
                 <dd>{ago(w.last_seen)}</dd>
                 <dt>Thứ tự</dt>
-                <dd>{w.config.order.filter((r) => w.config.runners[r]?.enabled).map((r) => RUNNER_LABEL[r]).join(' → ') || '—'}</dd>
+                <dd>
+                  {w.config.order
+                    .filter((r) => w.config.runners[r]?.enabled)
+                    .map((r) => `${RUNNER_LABEL[r]} · ${w.config.runners[r].model || 'model mặc định'}`)
+                    .join(' → ') || '—'}
+                </dd>
                 <dt>Song song</dt>
                 <dd>{w.config.concurrency} job · tối đa {w.config.timeout_min} phút</dd>
               </dl>

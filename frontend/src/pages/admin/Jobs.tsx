@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, duration, errText, type JobEvent, type JobRow } from '../../api';
-import { useToast } from '../../components/Bits';
+import { Drawer, useToast } from '../../components/Bits';
 import { shortDate } from '../../data';
 import { usePoll } from './AdminLayout';
 import { JOB_LABEL } from './runData';
@@ -50,8 +50,7 @@ function JobDrawer({ job, onClose, onChanged }: { job: JobRow; onClose: () => vo
   };
 
   return (
-    <div className="drawer-wrap" onClick={onClose}>
-      <div className="drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Chi tiết job">
+    <Drawer label="Chi tiết job" onClose={onClose}>
         <div className="kicker">
           Job #{job.id} · {job.paper_id} · lần {job.attempt}
         </div>
@@ -89,8 +88,7 @@ function JobDrawer({ job, onClose, onChanged }: { job: JobRow; onClose: () => vo
             </div>
           ))}
         </pre>
-      </div>
-    </div>
+    </Drawer>
   );
 }
 
