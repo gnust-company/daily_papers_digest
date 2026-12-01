@@ -1,0 +1,89 @@
+name: Worker model (test + apply)
+
+# Manual: try a model on the server's worker with a one-line prompt, then (if it answers and
+# `apply` is ticked) save it as that runner's model in the worker config, same as Admin → Workers.
+#
+# Kimi Code takes *aliases* from its config.toml; after `kimi login` they look like
+# `kimi-code/<model id>`. A bare id (e.g. `kimi-k2.7-code`) is mapped to `kimi-code/<id>` when that
+# alias exists. Only alias names are printed, never the config itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner
+        type: choice
+        options: [kimi, claude]
+        default: kimi
+      model:
+        description: 'Model alias ("" = CLI default)'
+        default: kimi-code/kimi-k2.7-code
+      apply:
+        description: Save to the worker config when the test passes
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  model:
+    runs-on: [self-hosted, runner-79]
+    timeout-minutes: 15
+    env:
+      RUNNER: ${{ inputs.runner }}
+      MODEL: ${{ inputs.model }}
+      APPLY: ${{ inputs.apply }}
+      W: daily-papers-worker-1
+    steps:
+      - name: Check the stack is running
+        run: |
+          for c in daily-papers-api-1 "$W"; do
+            [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" = true ] || { echo "::error::$c is not running. Run Deploy first."; exit 1; }
+          done
+
+      - name: List Kimi model aliases
+        if: inputs.runner == 'kimi'
+        run: |
+          docker exec "$W" sh -c 'kimi provider list --json' | docker exec -i "$W" python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          names = set()
+          def walk(o, under_models=False):
+              if isinstance(o, dict):
+                  for k, v in o.items():
+                      if under_models and isinstance(k, str):
+                          names.add(k)
+                      walk(v, k in ("models", "model_aliases", "aliases"))
+              elif isinstance(o, list):
+                  for v in o:
+                      walk(v)
+          walk(data)
+          print("\n".join(sorted(names)) or "(no aliases found)")
+          ' | tee aliases.txt
+          if [ -n "$MODEL" ] && ! grep -qxF "$MODEL" aliases.txt && grep -qxF "kimi-code/$MODEL" aliases.txt; then
+            echo "Using alias kimi-code/$MODEL for $MODEL"
+            echo "MODEL=kimi-code/$MODEL" >> "$GITHUB_ENV"
+          fi
+
+      - name: Test the model (one-line prompt)
+        run: |
+          set -o pipefail
+          case "$RUNNER" in
+            kimi)   cmd='cd "$HOME" && timeout 180 kimi -p "Reply with exactly: OK" --output-format text ${M:+-m "$M"}' ;;
+            claude) cmd='cd "$HOME" && timeout 180 claude -p "Reply with exactly: OK" --output-format text ${M:+--model "$M"}' ;;
+          esac
+          echo "Model: ${MODEL:-(default)}"
+          out=$(docker exec -e M="$MODEL" "$W" sh -c "$cmd" 2>&1) && rc=0 || rc=$?
+          echo "$out" | tail -n 15
+          [ $rc -eq 0 ] || { echo "::error::$RUNNER exited $rc with model '${MODEL:-default}'"; exit 1; }
+          echo "$out" | grep -qi 'ok' || { echo "::error::no OK in the answer"; exit 1; }
+          echo "::notice::$RUNNER answered with model '${MODEL:-default}'"
+
+      - name: Save to worker config
+        if: inputs.apply
+        run: docker exec daily-papers-api-1 dp-admin worker-model server "$RUNNER" "$MODEL" --primary

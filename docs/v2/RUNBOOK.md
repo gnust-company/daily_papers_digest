@@ -36,6 +36,7 @@ Trang đọc là site tĩnh. Mạng của người đọc chỉ cần vào đư�
   - Bằng `docker exec daily-papers-api-1 dp-admin publish`, hoặc nút *Run workflow*.
   - Lịch dự phòng 13:30 và 21:00 (giờ VN), phòng khi bị lỡ.
 - **`.github/workflows/migrate-legacy.yml`**: chạy tay một lần để nhập toàn bộ digest v1 từ MinIO. Chạy lại cũng an toàn: bài đã có thì bỏ qua.
+- **`.github/workflows/worker-model.yml`**: chạy tay để đổi model cho worker trên server. Workflow gửi một câu hỏi một dòng bằng model đó, nếu CLI trả lời được thì lưu vào cấu hình worker, giống Admin → Workers. Kimi Code nhận alias trong `config.toml`; sau `kimi login`, alias có dạng `kimi-code/<id>`, vd. `kimi-code/kimi-k2.7-code`. Workflow in danh sách alias đang có. Làm bằng tay thì dùng `docker exec daily-papers-api-1 dp-admin worker-model server kimi kimi-code/kimi-k2.7-code --primary`.
 - **Cửa sổ:** đổi bằng `docker exec daily-papers-api-1 dp-admin set public_window_days 365`, hoặc trong Admin → Cài đặt.
   - Bài cũ hơn vẫn nằm trong DB và vẫn được dùng làm cache.
   - Link tới bài ngoài cửa sổ tự chuyển sang trang Hugging Face của bài.

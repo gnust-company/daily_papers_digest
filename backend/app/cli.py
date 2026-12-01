@@ -34,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("key")
     st.add_argument("value", help="giá trị JSON (số, true/false, chuỗi trong nháy kép) hoặc chuỗi thường")
     sub.add_parser("publish", help="Yêu cầu build lại trang GitHub Pages ngay")
+    wm = sub.add_parser("worker-model", help="Đặt model cho một runner của worker, vd: dp-admin worker-model server kimi kimi-code/kimi-k2.7-code")
+    wm.add_argument("worker")
+    wm.add_argument("runner", choices=["kimi", "claude"])
+    wm.add_argument("model", help='alias model; "" = model mặc định của CLI')
+    wm.add_argument("--primary", action="store_true", help="bật runner này và đặt làm runner chính")
     imp = sub.add_parser("import-legacy", help="Nhập dữ liệu hệ thống cũ (JSON do frontend/scripts/build_mock_data.py sinh ra)")
     imp.add_argument("mock_dir", type=Path)
     args = ap.parse_args(argv)
@@ -83,6 +88,22 @@ def main(argv: list[str] | None = None) -> int:
             print("Chưa cấu hình PAGES_DISPATCH_TOKEN", file=sys.stderr)
             return 1
         return 0 if dispatch("manual: dp-admin publish") else 1
+    elif args.cmd == "worker-model":
+        from .domain.models import RunnerConfig
+
+        worker = next((x for x in c.workers.list() if x.name == args.worker), None)
+        if worker is None:
+            print(f"Không có worker '{args.worker}'", file=sys.stderr)
+            return 2
+        conf = worker.config
+        rc = conf.runners.get(args.runner) or RunnerConfig()
+        rc.model = args.model.strip()
+        if args.primary:
+            rc.enabled = True
+            conf.order = [args.runner, *[r for r in conf.order if r != args.runner]]
+        conf.runners[args.runner] = rc
+        c.workers.update_config(worker.id, conf)
+        print(f"{worker.name}: {args.runner} model={rc.model or '(mặc định)'} enabled={rc.enabled} order={' → '.join(conf.order)}")
     elif args.cmd == "import-legacy":
         from .infrastructure.legacy import import_mock_dir
 
